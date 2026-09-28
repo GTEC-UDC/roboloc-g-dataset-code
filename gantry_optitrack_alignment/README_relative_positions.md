@@ -20,20 +20,20 @@ This script analyzes the relative positions of objects tracked by OptiTrack to a
 ### Basic Analysis (OptiTrack coordinates only)
 ```bash
 cd gantry_optitrack_alignment
-python3 analyze_relative_positions.py ../dataset/OptiTrack/still_optitrack.csv
+python3 analyze_relative_positions.py ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/still_optitrack.csv
 ```
 
 ### Analysis with Gantry Coordinate Transformation
 ```bash
 cd gantry_optitrack_alignment
-python3 analyze_relative_positions.py ../dataset/OptiTrack/random2_optitrack.csv \
+python3 analyze_relative_positions.py ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/random2_optitrack.csv \
   --alignment-json alignment_results/random2_alignment.json
 ```
 
 ### Save Results to Files
 ```bash
 cd gantry_optitrack_alignment
-python3 analyze_relative_positions.py ../dataset/OptiTrack/still_optitrack.csv \
+python3 analyze_relative_positions.py ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/still_optitrack.csv \
   --output-csv relative_positions.csv \
   --output-json position_statistics.json
 ```
@@ -41,7 +41,7 @@ python3 analyze_relative_positions.py ../dataset/OptiTrack/still_optitrack.csv \
 ### Change Reference Object
 ```bash
 cd gantry_optitrack_alignment
-python3 analyze_relative_positions.py ../dataset/OptiTrack/still_optitrack.csv \
+python3 analyze_relative_positions.py ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/still_optitrack.csv \
   --reference-object UWB_tag
 ```
 
@@ -143,4 +143,4 @@ This ensures consistency with the alignment parameters, which are stored in mill
 - Objects with ":Marker" in their names (individual markers) are excluded
 - All coordinate calculations are performed in millimeters for consistency with alignment
 - Distance consistency is typically the most reliable metric for assessing relative position quality 
-- The script must be run from within the `gantry_optitrack_alignment` directory 
+- The script must be run from within the `gantry_optitrack_alignment` directory

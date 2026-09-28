@@ -30,3 +30,5 @@ python3 scripts/download_dataset.py --extract
 ```
 
 The script saves archives, extracted files, and the dataset description in `data/roboloc-g/`, which is ignored by Git. Use `--list` to see all available files, specify Zenodo filenames to download a subset, or use `--all` for the full dataset. The `--dest` option changes the download directory.
+
+The alignment, relative-position and ground-truth scripts use the extracted `GANTRY_MEASUREMENTS/` and `OPTITRACK_MEASUREMENTS_CSV/` directories in that location. If you download to another directory, set `ROBOLOC_G_DATA_DIR` to the directory passed to `--dest`. Generated results are written under `data/roboloc-g/generated/`; the small reference results committed in `gantry_optitrack_alignment/` are preserved.

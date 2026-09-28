@@ -8,9 +8,15 @@ set -e  # Exit on any error
 
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GANTRY_DIR="../dataset/gantry_measurements"
-OUTPUT_DIR="ground_truth_results"
-PYTHON_SCRIPT="generate_ground_truth.py"
+DATA_DIR="${ROBOLOC_G_DATA_DIR:-$SCRIPT_DIR/../data/roboloc-g}"
+if [[ "$DATA_DIR" != /* ]]; then
+    DATA_DIR="$PWD/$DATA_DIR"
+fi
+GANTRY_DIR="$DATA_DIR/GANTRY_MEASUREMENTS"
+OUTPUT_DIR="$DATA_DIR/generated/ground_truth_results"
+PYTHON_SCRIPT="$SCRIPT_DIR/generate_ground_truth.py"
+RELATIVE_POSITIONS="$SCRIPT_DIR/relative_position_results/still_relative_positions.json"
+ALIGNMENT_FILE="$SCRIPT_DIR/alignment_results/random2_alignment.json"
 
 # Time shift configuration
 # Set to "true" to convert both CSV files to OptiTrack timing (subtracts alignment time shift)
@@ -61,9 +67,16 @@ generate_ground_truth() {
     echo "    OptiTrack coords: $optitrack_output"
     
     # Build command with optional time shift flag
-    local cmd="python3 $PYTHON_SCRIPT $take_name --verbose"
+    local -a cmd=(
+        python3 "$PYTHON_SCRIPT" "$take_name"
+        --gantry-csv "$gantry_csv"
+        --relative-positions "$RELATIVE_POSITIONS"
+        --alignment-json "$ALIGNMENT_FILE"
+        --output-dir "$OUTPUT_DIR"
+        --verbose
+    )
     if [[ "$APPLY_TIME_SHIFT" == "true" ]]; then
-        cmd="$cmd --apply-time-shift"
+        cmd+=(--apply-time-shift)
         echo "  Time shift: Applied"
     else
         echo "  Time shift: Not applied"
@@ -71,7 +84,7 @@ generate_ground_truth() {
     
     # Run the Python script
     echo "  Running ground truth generation..."
-    if eval "$cmd"; then
+    if "${cmd[@]}"; then
         echo "  ✓ SUCCESS: Ground truth generated"
         
         # Check if output files were created and show their sizes
@@ -102,14 +115,14 @@ if [[ ! -f "$PYTHON_SCRIPT" ]]; then
 fi
 
 # Check if required input files exist
-if [[ ! -f "relative_position_results/still_relative_positions.json" ]]; then
-    echo "ERROR: Relative positions file not found: relative_position_results/still_relative_positions.json"
+if [[ ! -f "$RELATIVE_POSITIONS" ]]; then
+    echo "ERROR: Relative positions file not found: $RELATIVE_POSITIONS"
     echo "Please run the relative position analysis first."
     exit 1
 fi
 
-if [[ ! -f "alignment_results/random2_alignment.json" ]]; then
-    echo "ERROR: Alignment file not found: alignment_results/random2_alignment.json"
+if [[ ! -f "$ALIGNMENT_FILE" ]]; then
+    echo "ERROR: Alignment file not found: $ALIGNMENT_FILE"
     echo "Please ensure the alignment results are available."
     exit 1
 fi
@@ -164,7 +177,9 @@ echo ""
 # List generated files
 if [[ ${#successful_takes[@]} -gt 0 ]]; then
     echo "Generated files:"
-    ls -lh "$OUTPUT_DIR"/*.csv 2>/dev/null | awk '{print "  " $9 " (" $5 ")"}'
+    for file in "$OUTPUT_DIR"/*.csv; do
+        printf '  %s (%s)\n' "$file" "$(du -h "$file" | cut -f1)"
+    done
 fi
 
 echo ""
@@ -173,4 +188,4 @@ echo "Ground truth generation complete!"
 # Exit with error if any takes failed
 if [[ ${#failed_takes[@]} -gt 0 ]]; then
     exit 1
-fi 
+fi

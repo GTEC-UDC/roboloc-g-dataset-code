@@ -10,10 +10,14 @@ set -e  # Exit on any error
 
 # Configuration
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OPTITRACK_DIR="../dataset/OptiTrack"
-ALIGNMENT_FILE="alignment_results/random2_alignment.json"
-OUTPUT_DIR="relative_position_results"
-SCRIPT_NAME="analyze_relative_positions.py"
+DATA_DIR="${ROBOLOC_G_DATA_DIR:-$SCRIPT_DIR/../data/roboloc-g}"
+if [[ "$DATA_DIR" != /* ]]; then
+    DATA_DIR="$PWD/$DATA_DIR"
+fi
+OPTITRACK_DIR="$DATA_DIR/OPTITRACK_MEASUREMENTS_CSV"
+ALIGNMENT_FILE="$SCRIPT_DIR/alignment_results/random2_alignment.json"
+OUTPUT_DIR="$DATA_DIR/generated/relative_position_results"
+SCRIPT_NAME="$SCRIPT_DIR/analyze_relative_positions.py"
 
 # Ensure we're in the correct directory
 cd "$SCRIPT_DIR"
@@ -45,10 +49,10 @@ analyze_take() {
     fi
     
     # Build command
-    local cmd="python3 $SCRIPT_NAME \"$csv_file\" --output-json \"$output_file\""
+    local -a cmd=(python3 "$SCRIPT_NAME" "$csv_file" --output-json "$output_file")
     
     if [[ -f "$ALIGNMENT_FILE" ]]; then
-        cmd="$cmd --alignment-json \"$ALIGNMENT_FILE\""
+        cmd+=(--alignment-json "$ALIGNMENT_FILE")
         echo "  Alignment: $ALIGNMENT_FILE (common)"
     else
         echo "  ERROR: Common alignment file not found: $ALIGNMENT_FILE"
@@ -59,7 +63,7 @@ analyze_take() {
     
     # Run the analysis
     echo "  Running analysis..."
-    if eval "$cmd"; then
+    if "${cmd[@]}"; then
         echo "  ✓ SUCCESS: Analysis completed"
         
         # Check if output file was created
@@ -138,4 +142,4 @@ echo "Analysis complete!"
 # Exit with error if any takes failed
 if [[ ${#failed_takes[@]} -gt 0 ]]; then
     exit 1
-fi 
+fi

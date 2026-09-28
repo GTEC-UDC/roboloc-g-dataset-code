@@ -33,7 +33,7 @@ python visualize_annotations.py --optitrack_file path/to/optitrack.csv --video_f
 Detected 30.0 FPS in the input video.
 Total 900 frames in the input video.
 
-Loading OptiTrack annotations from: dataset/OptiTrack/circle/circle_optitrack.csv
+Loading OptiTrack annotations from: ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/circle_optitrack.csv
 Detected length units: Millimeters
 Using conversion factor: 0.001 (to convert to meters)
 OptiTrack frame rate: 120.0 Hz
@@ -111,10 +111,10 @@ The script expects standard OptiTrack CSV export format with:
 
 ## Example Dataset Files
 
-The script can be used with the included OptiTrack datasets:
-- `dataset/OptiTrack/circle/circle_optitrack.csv`
-- `dataset/OptiTrack/random1/random1_optitrack.csv`
-- `dataset/OptiTrack/zigzag1/zigzag1_optitrack.csv`
+From the `visualize_annotations/` directory, use the extracted OptiTrack measurements:
+- `../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/circle_optitrack.csv`
+- `../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/random1_optitrack.csv`
+- `../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/zigzag1_optitrack.csv`
 - etc.
 
 ## Video Recording
@@ -125,4 +125,4 @@ When using `--write_video`, the output filename will include the OptiTrack CSV f
 
 - Requires proper camera calibration files for accurate 3D-to-2D projection
 - Large OptiTrack files may take longer to load initially
-- Time-based interpolation is basic (no advanced smoothing or prediction) 
+- Time-based interpolation is basic (no advanced smoothing or prediction)

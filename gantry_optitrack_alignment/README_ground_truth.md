@@ -51,7 +51,7 @@ python3 generate_ground_truth.py <take_name> [options]
 - `--gantry-csv`: Path to gantry CSV file (default: auto-detect)
 - `--relative-positions`: Relative positions JSON file (default: still_relative_positions.json)
 - `--alignment-json`: Alignment parameters JSON file (default: random2_alignment.json)
-- `--output-dir`: Output directory (default: ground_truth_results)
+- `--output-dir`: Output directory (default: `../data/roboloc-g/generated/ground_truth_results/`)
 - `--apply-time-shift`: Convert to OptiTrack timing (subtracts alignment time shift)
 - `--verbose`, `-v`: Enable verbose logging
 
@@ -65,7 +65,7 @@ python3 generate_ground_truth.py random2 --apply-time-shift --verbose
 
 # Use custom files
 python3 generate_ground_truth.py circle \
-    --gantry-csv ../dataset/gantry_measurements/circle_gantry.csv \
+    --gantry-csv ../data/roboloc-g/GANTRY_MEASUREMENTS/circle_gantry.csv \
     --relative-positions relative_position_results/still_relative_positions.json \
     --alignment-json alignment_results/random2_alignment.json \
     --apply-time-shift
@@ -118,7 +118,7 @@ time,Grua.X,Grua.Y,Grua.Z,UWB_tag.X,UWB_tag.Y,UWB_tag.Z,FTM_tag.X,FTM_tag.Y,FTM_
 ## Methodology
 
 ### 1. Data Sources
-- **Gantry trajectory**: `../dataset/gantry_measurements/{take}_gantry.csv`
+- **Gantry trajectory**: `../data/roboloc-g/GANTRY_MEASUREMENTS/{take}_gantry.csv`
 - **Relative positions**: `relative_position_results/still_relative_positions.json`
 - **Alignment parameters**: `alignment_results/random2_alignment.json`
 
@@ -210,7 +210,7 @@ python3 generate_ground_truth.py random2 --apply-time-shift --verbose
 ```bash
 # Compare ground truth with actual OptiTrack measurements (OptiTrack timing)
 python3 generate_ground_truth.py random2 --apply-time-shift
-# Then compare random2_ground_truth_optitrack.csv with ../dataset/OptiTrack/random2_optitrack.csv
+# Then compare random2_ground_truth_optitrack.csv with ../data/roboloc-g/OPTITRACK_MEASUREMENTS_CSV/random2_optitrack.csv
 
 # Use ground truth for algorithm validation (gantry timing)
 python3 generate_ground_truth.py random2
@@ -222,7 +222,7 @@ python3 generate_ground_truth.py random2
 After running the batch script:
 
 ```
-ground_truth_results/
+../data/roboloc-g/generated/ground_truth_results/
 ├── circle_ground_truth_gantry.csv     (433 points, 47K)
 ├── circle_ground_truth_optitrack.csv  (433 points, 49K)
 ├── random1_ground_truth_gantry.csv    (910 points, 103K)
@@ -273,4 +273,4 @@ numpy>=1.20.0
 - **Dynamic relative positions**: Account for object movement relative to gantry
 - **Nonlinear corrections**: Include calibration parameters for higher accuracy
 - **Multi-take fusion**: Combine multiple takes for improved relative position estimates
-- **Uncertainty quantification**: Add confidence intervals to ground truth positions 
+- **Uncertainty quantification**: Add confidence intervals to ground truth positions

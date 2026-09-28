@@ -12,6 +12,12 @@ import subprocess
 import json
 from pathlib import Path
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(
+    os.environ.get("ROBOLOC_G_DATA_DIR", SCRIPT_DIR.parent / "data" / "roboloc-g")
+).expanduser().resolve()
+OUTPUT_DIR = DATA_DIR / "generated" / "alignment_tests"
+
 def test_alignment(dataset_name: str = "circle", extra_args: list = None):
     """Test the alignment functionality with a specific dataset.
     
@@ -20,13 +26,13 @@ def test_alignment(dataset_name: str = "circle", extra_args: list = None):
         extra_args: Additional command-line arguments to pass to run_alignment.py
     """
     # Path to the dataset files
-    gantry_file = f"../dataset/gantry_measurements/{dataset_name}_gantry.csv"
-    optitrack_file = f"../dataset/OptiTrack/{dataset_name}/{dataset_name}_optitrack.csv"
+    gantry_file = DATA_DIR / "GANTRY_MEASUREMENTS" / f"{dataset_name}_gantry.csv"
+    optitrack_file = DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{dataset_name}_optitrack.csv"
     
     # Generate unique output files based on extra args
     suffix = "_".join(extra_args).replace("-", "").replace(".", "_") if extra_args else "default"
-    alignment_file = f"alignment_params_{dataset_name}_{suffix}.npy"
-    alignment_json_file = f"alignment_params_{dataset_name}_{suffix}.json"
+    alignment_file = OUTPUT_DIR / f"alignment_params_{dataset_name}_{suffix}.npy"
+    alignment_json_file = OUTPUT_DIR / f"alignment_params_{dataset_name}_{suffix}.json"
     
     # Check if input files exist
     if not os.path.exists(gantry_file):
@@ -36,6 +42,8 @@ def test_alignment(dataset_name: str = "circle", extra_args: list = None):
     if not os.path.exists(optitrack_file):
         print(f"Error: OptiTrack file not found: {optitrack_file}")
         return False
+
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     
     print(f"Testing alignment with {dataset_name} dataset...")
     if extra_args:
@@ -53,12 +61,13 @@ def test_alignment(dataset_name: str = "circle", extra_args: list = None):
     
     # Build the command
     cmd = [
-        sys.executable, "run_alignment.py",
+        sys.executable, str(SCRIPT_DIR / "run_alignment.py"),
         "--gantry", gantry_file,
         "--optitrack", optitrack_file,
         "--alignment", alignment_file,
         "--alignment-json", alignment_json_file,
-        "--no-remove-bad-frames"  # Disable bad frames for this test
+        "--no-remove-bad-frames",
+        "--alignment-init", str(SCRIPT_DIR / "alignment_init.json"),
     ]
     
     # Add extra arguments if provided
@@ -66,7 +75,7 @@ def test_alignment(dataset_name: str = "circle", extra_args: list = None):
         cmd.extend(extra_args)
     
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(cmd, capture_output=True, text=True, check=True, cwd=SCRIPT_DIR)
         print("STDOUT:")
         print(result.stdout)
         if result.stderr:
@@ -148,7 +157,7 @@ def main():
     print("=" * 60)
     
     # Available datasets
-    datasets = ["circle", "random1", "random2", "zigzag1", "zigzag2", "zigzag3"]
+    datasets = ["circle", "random1", "random2", "zigzag1", "zigzag2", "zigzag3", "zigzag4"]
     
     if len(sys.argv) > 1:
         # Test specific dataset if provided as argument
@@ -208,4 +217,4 @@ def main():
         test_alignment("circle")
 
 if __name__ == "__main__":
-    main() 
+    main()

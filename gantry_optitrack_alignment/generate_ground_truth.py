@@ -32,6 +32,11 @@ from coordinates_utils import (
     coord_transform
 )
 
+SCRIPT_DIR = Path(__file__).resolve().parent
+DATA_DIR = Path(
+    os.environ.get("ROBOLOC_G_DATA_DIR", SCRIPT_DIR.parent / "data" / "roboloc-g")
+).expanduser().resolve()
+
 
 def setup_logging(verbose: bool = False):
     """Setup logging configuration."""
@@ -283,21 +288,21 @@ def main():
     )
     parser.add_argument(
         "--gantry-csv",
-        help="Path to gantry CSV file (default: ../dataset/gantry_measurements/{take}_gantry.csv)"
+        help="Path to gantry CSV file (default: GANTRY_MEASUREMENTS/{take}_gantry.csv in the data directory)"
     )
     parser.add_argument(
         "--relative-positions",
-        default="relative_position_results/still_relative_positions.json",
+        default=str(SCRIPT_DIR / "relative_position_results" / "still_relative_positions.json"),
         help="Path to relative positions JSON file"
     )
     parser.add_argument(
         "--alignment-json", 
-        default="alignment_results/random2_alignment.json",
+        default=str(SCRIPT_DIR / "alignment_results" / "random2_alignment.json"),
         help="Path to alignment JSON file"
     )
     parser.add_argument(
         "--output-dir",
-        default="ground_truth_results",
+        default=str(DATA_DIR / "generated" / "ground_truth_results"),
         help="Output directory for ground truth CSV files"
     )
     parser.add_argument(
@@ -316,7 +321,9 @@ def main():
     
     # Set default gantry CSV path if not provided
     if not args.gantry_csv:
-        args.gantry_csv = f"../dataset/gantry_measurements/{args.take_name}_gantry.csv"
+        args.gantry_csv = str(
+            DATA_DIR / "GANTRY_MEASUREMENTS" / f"{args.take_name}_gantry.csv"
+        )
     
     # Create output directory
     os.makedirs(args.output_dir, exist_ok=True)
@@ -363,4 +370,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main() 
+    main()

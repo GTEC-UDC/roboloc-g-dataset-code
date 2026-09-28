@@ -29,6 +29,10 @@ The alignment uses up to 7 parameters to transform the OptiTrack coordinate syst
 
 ## Usage
 
+### Downloaded dataset
+
+After extracting `GANTRY_MEASUREMENTS.zip` and `OPTITRACK_MEASUREMENTS_CSV.zip` with the downloader, run `./align_captures.sh` from this directory to align the seven moving takes. It writes JSON files to `../data/roboloc-g/generated/alignment_results/`. Set `ROBOLOC_G_DATA_DIR` if the archives were downloaded elsewhere.
+
 ### Basic Usage
 
 ```bash
@@ -82,7 +86,7 @@ python run_alignment.py \
 - `--alignment-json`: Path to save alignment parameters in JSON format with full precision
 - `--fix-time-shift`: Fix time shift to this value (seconds) instead of optimizing it
 - `--max-rotation`: Maximum allowed rotation in degrees (applies to all three axes)
-- `--remove-bad-frames`: Remove bad frames from data (default: True)
+- `--remove-bad-frames`: Remove bad frames from data when a bad-frames file is supplied (default: False)
 - `--bad-frames`: Path to bad frames data file (default: bad_frames.json)
 - `--alignment-init`: Path to initial alignment parameters file (default: alignment_init.json)
 
@@ -214,7 +218,7 @@ python test_alignment.py help
 3. **Maximum rotation constraint** - Limit rotation angles
 4. **Combined constraints** - Fixed time + constrained rotation
 
-Available test datasets: `circle`, `random1`, `random2`, `zigzag1`, `zigzag2`, `zigzag3`
+Available test datasets: `circle`, `random1`, `random2`, `zigzag1`, `zigzag2`, `zigzag3`, `zigzag4`
 
 ## Differences from Full Calibration
 
@@ -347,4 +351,4 @@ The JSON output format makes it easy to:
 ### Time Shift Issues
 - Use `--fix-time-shift` with externally measured offset
 - Verify timestamp formats and time base consistency
-- Check for clock drift or synchronization problems 
+- Check for clock drift or synchronization problems

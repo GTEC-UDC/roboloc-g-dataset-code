@@ -4,6 +4,7 @@ import logging
 import os
 import sys
 from datetime import datetime
+from pathlib import Path
 
 from data import load_bad_frames, load_gantry_data, load_optitrack_data, load_optitrack_metadata
 from coordinates_utils import (
@@ -16,6 +17,8 @@ from coordinates_utils import (
 )
 import numpy as np
 import scipy as scp
+
+SCRIPT_DIR = Path(__file__).resolve().parent
 
 
 def save_alignment_json(alignment_params: np.ndarray, final_error: float, 
@@ -366,14 +369,14 @@ if __name__ == "__main__":
     parser.add_argument(
         "--optitrack",
         type=str,
-        default="take_optitrack.csv",
+        required=True,
         help="Path to the CSV file with the Optitrack movement data",
     )
 
     parser.add_argument(
         "--gantry",
         type=str,
-        default="take_gantry.csv",
+        required=True,
         help="Path to CSV file with the gantry movement data",
     )
 
@@ -394,7 +397,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--remove-bad-frames",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=False,
         help="Remove bad frames from the data",
     )
 
@@ -408,7 +411,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--alignment-init",
         type=str,
-        default="alignment_init.json",
+        default=str(SCRIPT_DIR / "alignment_init.json"),
         help="Path to the alignment initial parameters file",
     )
 
