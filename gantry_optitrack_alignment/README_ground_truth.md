@@ -51,7 +51,7 @@ python3 generate_ground_truth.py <take_name> [options]
 - `--gantry-csv`: Path to gantry CSV file (default: auto-detect)
 - `--relative-positions`: Relative positions JSON file (default: still_relative_positions.json)
 - `--alignment-json`: Alignment parameters JSON file (default: random2_alignment.json)
-- `--output-dir`: Output directory (default: `../data/roboloc-g/generated/ground_truth_results/`)
+- `--output-dir`: Output directory (default: `ground_truth_results/`)
 - `--apply-time-shift`: Convert to OptiTrack timing (subtracts alignment time shift)
 - `--verbose`, `-v`: Enable verbose logging
 
@@ -222,7 +222,7 @@ python3 generate_ground_truth.py random2
 After running the batch script:
 
 ```
-../data/roboloc-g/generated/ground_truth_results/
+ground_truth_results/
 ├── circle_ground_truth_gantry.csv     (433 points, 47K)
 ├── circle_ground_truth_optitrack.csv  (433 points, 49K)
 ├── random1_ground_truth_gantry.csv    (910 points, 103K)

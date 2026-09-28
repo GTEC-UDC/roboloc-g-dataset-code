@@ -302,7 +302,7 @@ def main():
     )
     parser.add_argument(
         "--output-dir",
-        default=str(DATA_DIR / "generated" / "ground_truth_results"),
+        default=str(SCRIPT_DIR / "ground_truth_results"),
         help="Output directory for ground truth CSV files"
     )
     parser.add_argument(

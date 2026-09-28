@@ -13,7 +13,7 @@ if [[ "$DATA_DIR" != /* ]]; then
     DATA_DIR="$PWD/$DATA_DIR"
 fi
 GANTRY_DIR="$DATA_DIR/GANTRY_MEASUREMENTS"
-OUTPUT_DIR="$DATA_DIR/generated/ground_truth_results"
+OUTPUT_DIR="$SCRIPT_DIR/ground_truth_results"
 PYTHON_SCRIPT="$SCRIPT_DIR/generate_ground_truth.py"
 RELATIVE_POSITIONS="$SCRIPT_DIR/relative_position_results/still_relative_positions.json"
 ALIGNMENT_FILE="$SCRIPT_DIR/alignment_results/random2_alignment.json"
