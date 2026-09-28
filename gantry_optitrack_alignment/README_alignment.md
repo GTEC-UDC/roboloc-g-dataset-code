@@ -31,7 +31,7 @@ The alignment uses up to 7 parameters to transform the OptiTrack coordinate syst
 
 ### Downloaded dataset
 
-After extracting `GANTRY_MEASUREMENTS.zip` and `OPTITRACK_MEASUREMENTS_CSV.zip` with the downloader, run `./align_captures.sh` from this directory to align the seven moving takes. It writes JSON files to `../data/roboloc-g/generated/alignment_results/`. Set `ROBOLOC_G_DATA_DIR` if the archives were downloaded elsewhere.
+After extracting `GANTRY_MEASUREMENTS.zip` and `OPTITRACK_MEASUREMENTS_CSV.zip` with the downloader, run `bash align_captures.sh` from this directory to align the seven moving takes. It writes JSON files to `alignment_results/`, which are read by the relative-position and ground-truth scripts. Set `ROBOLOC_G_DATA_DIR` if the archives were downloaded elsewhere. Running it overwrites the JSON files already tracked in that directory.
 
 ### Basic Usage
 

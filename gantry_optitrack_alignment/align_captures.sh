@@ -9,7 +9,7 @@ if [[ "$DATA_DIR" != /* ]]; then
 fi
 GANTRY_DIR="$DATA_DIR/GANTRY_MEASUREMENTS"
 OPTITRACK_DIR="$DATA_DIR/OPTITRACK_MEASUREMENTS_CSV"
-OUTPUT_DIR="$DATA_DIR/generated/alignment_results"
+OUTPUT_DIR="$SCRIPT_DIR/alignment_results"
 mkdir -p "$OUTPUT_DIR"
 
 capture_names=("circle" "random1" "random2" "zigzag1" "zigzag2" "zigzag3" "zigzag4")
@@ -24,15 +24,11 @@ for capture_name in "${capture_names[@]}"; do
         exit 1
     fi
 
-    json_filename="${capture_name}_alignment.json"
-    if [[ -n "$fixed_time_shift" ]]; then
-        json_filename="${capture_name}_alignment_ts_${fixed_time_shift}.json"
-    fi
     command=(
         python3 "$SCRIPT_DIR/run_alignment.py"
         --gantry "$gantry_file"
         --optitrack "$optitrack_file"
-        --alignment-json "$OUTPUT_DIR/$json_filename"
+        --alignment-json "$OUTPUT_DIR/${capture_name}_alignment.json"
         --no-remove-bad-frames
         --alignment-init "$SCRIPT_DIR/alignment_init.json"
         --max-rotation "$max_rotation"

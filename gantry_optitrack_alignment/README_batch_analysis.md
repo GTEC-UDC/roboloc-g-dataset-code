@@ -14,16 +14,16 @@ The `analyze_relative_positions.sh` script provides automated analysis of relati
 
 ```bash
 cd gantry_optitrack_alignment
-./analyze_relative_positions.sh
+bash analyze_relative_positions.sh
 ```
 
 ## Alignment Strategy
 
-The script applies `alignment_results/random2_alignment.json` to all takes, including `still`, so the output includes both OptiTrack and gantry coordinates. This is the alignment used for the released ground truth.
+The script applies `alignment_results/random2_alignment.json` to all takes, including `still`, so the output includes both OptiTrack and gantry coordinates. The repository includes the alignment used for the released ground truth; if you recalculate it with `align_captures.sh`, this script uses the new values.
 
 ## Output
 
-The script creates JSON files under `../data/roboloc-g/generated/relative_position_results/` for each take:
+The script creates JSON files under `relative_position_results/` for each take, overwriting the files already tracked there:
 
 - `still_relative_positions.json` - Still take (+ Gantry coordinates)
 - `circle_relative_positions.json` - Circle take (+ Gantry coordinates)

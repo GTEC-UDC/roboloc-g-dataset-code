@@ -16,7 +16,7 @@ if [[ "$DATA_DIR" != /* ]]; then
 fi
 OPTITRACK_DIR="$DATA_DIR/OPTITRACK_MEASUREMENTS_CSV"
 ALIGNMENT_FILE="$SCRIPT_DIR/alignment_results/random2_alignment.json"
-OUTPUT_DIR="$DATA_DIR/generated/relative_position_results"
+OUTPUT_DIR="$SCRIPT_DIR/relative_position_results"
 SCRIPT_NAME="$SCRIPT_DIR/analyze_relative_positions.py"
 
 # Ensure we're in the correct directory
