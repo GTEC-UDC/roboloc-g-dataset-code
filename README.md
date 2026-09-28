@@ -1,0 +1,16 @@
+# RoboLoc-G Dataset Code
+
+Code used to acquire and process the [RoboLoc-G v2 dataset](https://doi.org/10.5281/zenodo.15989282). The measurements and videos are distributed on Zenodo; this repository contains the associated code and some processing results. The robot control and calibration software is maintained separately in [LinuxCNC Gantry Robot System](https://github.com/GTEC-UDC/linuxcnc_gantry_robot).
+
+## Contents
+
+- `gantry_optitrack_alignment/`: spatial and temporal alignment of gantry and OptiTrack measurements, relative-position analysis, ground-truth generation, and diagnostic plots. The small `alignment_results/` and `relative_position_results/` directories contain results used for the released dataset.
+- `linuxcnc_measurement_runner/`: trajectory generation and measurement logging on the LinuxCNC machine.
+- `video_synchro_cut/`: video resampling tools and the Kdenlive project used for manual camera synchronization. Its automatic cutting scripts are retained for reference; the [video workflow notes](video_synchro_cut/README.md) say they were not used for the final clips.
+- `visualize_annotations/`: tools for displaying OptiTrack annotations on video, with camera configuration files and example frames.
+
+Each directory has more detailed documentation.
+
+## Data
+
+The measurements and videos are available from the [RoboLoc-G v2 record on Zenodo](https://doi.org/10.5281/zenodo.15989282). They are not included here.

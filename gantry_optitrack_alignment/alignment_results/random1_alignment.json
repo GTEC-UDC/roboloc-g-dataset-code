@@ -1,0 +1,43 @@
+{
+  "metadata": {
+    "timestamp": "2025-07-09T12:53:54.043760",
+    "program": "run_alignment.py",
+    "description": "Gantry-OptiTrack alignment parameters (translation and rotation only)",
+    "input_files": {
+      "gantry": "../dataset/gantry_measurements/random1_gantry.csv",
+      "optitrack": "../dataset/OptiTrack/random1_optitrack.csv"
+    }
+  },
+  "alignment_parameters": {
+    "translation": {
+      "x_shift_mm": -2648.7184618852407,
+      "y_shift_mm": 2220.79713960802,
+      "z_shift_mm": -2460.7323018456586
+    },
+    "rotation": {
+      "x_rotation_rad": 0.01128892123240696,
+      "y_rotation_rad": 0.003439606568039551,
+      "z_rotation_rad": -1.651956622492589,
+      "x_rotation_deg": 0.6468075418725427,
+      "y_rotation_deg": 0.19707493953414393,
+      "z_rotation_deg": -94.65014240751155
+    },
+    "time_shift": {
+      "t_shift_seconds": 0.015075966849987306
+    }
+  },
+  "results": {
+    "final_mse_error": 3.4185980732681394,
+    "parameter_count": 7,
+    "input_samples_used": 11236,
+    "raw_parameters_array": [
+      -2648.7184618852407,
+      2220.79713960802,
+      -2460.7323018456586,
+      0.01128892123240696,
+      0.003439606568039551,
+      -1.651956622492589,
+      0.015075966849987306
+    ]
+  }
+}
