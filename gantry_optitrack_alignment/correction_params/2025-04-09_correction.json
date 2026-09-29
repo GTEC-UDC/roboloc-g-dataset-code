@@ -1,0 +1,57 @@
+{
+  "description": "Position-dependent correction x' = A x + B x^2 + c of the gantry, fitted on the calibration capture of 2025-04-09 (paper: sec. Correction Model). x is the commanded gantry position (mm), x' the estimated position reached (mm). B has a zero third column.",
+  "source": "linuxcnc_gantry_robot repository, calibration/measurements/2025-04-09/calibration.json (field 'correction')",
+  "A": [
+    [
+      0.9993465435227057,
+      0.003474619114848027,
+      0.011929021651173644
+    ],
+    [
+      -0.002562034471363536,
+      1.002652561131878,
+      0.00390656227550219
+    ],
+    [
+      -0.0009123188866136348,
+      -0.0050078288059499905,
+      1.0000972713908884
+    ]
+  ],
+  "B": [
+    [
+      1.7830751644894062e-07,
+      -8.71439644943985e-07,
+      0.0
+    ],
+    [
+      3.3829264892584096e-07,
+      -7.466492966335342e-08,
+      0.0
+    ],
+    [
+      2.0706585848058913e-07,
+      9.942841151144621e-07,
+      0.0
+    ]
+  ],
+  "c": [
+    9.469754903244176,
+    0.7893417004610263,
+    4.441213433588775
+  ],
+  "calibrated_region_mm": {
+    "X": [
+      300,
+      5000
+    ],
+    "Y": [
+      300,
+      4800
+    ],
+    "Z": [
+      -1050,
+      -650
+    ]
+  }
+}

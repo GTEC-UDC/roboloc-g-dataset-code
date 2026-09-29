@@ -8,6 +8,7 @@ Code used to acquire and process the [RoboLoc-G v2 dataset](https://doi.org/10.5
 - `linuxcnc_measurement_runner/`: trajectory generation and measurement logging on the LinuxCNC machine.
 - `video_synchro_cut/`: video resampling tools and the Kdenlive project used for manual camera synchronization. Its automatic cutting scripts are retained for reference; the [video workflow notes](video_synchro_cut/README.md) say they were not used for the final clips.
 - `visualize_annotations/`: tools for displaying OptiTrack annotations on video, with camera configuration files and example frames.
+- `tools/`: loaders for every modality, time alignment with the ground truth, and the baseline benchmark (see [Tools](#tools) below).
 
 Each directory has more detailed documentation.
 
@@ -34,3 +35,53 @@ The script saves archives, extracted files, and the dataset description in `data
 The alignment, relative-position and ground-truth scripts use the extracted `GANTRY_MEASUREMENTS/` and `OPTITRACK_MEASUREMENTS_CSV/` directories in that location. If you download to another directory, set `ROBOLOC_G_DATA_DIR` to the directory passed to `--dest`.
 
 Alignment, relative-position and ground-truth results are written under `gantry_optitrack_alignment/alignment_results/`, `gantry_optitrack_alignment/relative_position_results/` and `gantry_optitrack_alignment/ground_truth_results/`, respectively. The repository includes the alignment and relative-position JSON files used for the published ground truth; recalculating them overwrites these Git-tracked files. The generated ground-truth CSVs are ignored by Git.
+
+## Tools
+
+The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CSV.zip` is needed for the sensor streams, in addition to the five default archives).
+
+### Time alignment with the ground truth
+
+`roboloc_io.py` loads every stream and brings its timestamps to the time base of the ground truth:
+
+- ground truth (`GROUND_TRUTH/`, `GROUND_TRUTH_CORRECTED/`): Unix time in seconds, 10 Hz;
+- sensor CSVs: Unix time in nanoseconds (`timestamp` column), on the same NTP time base;
+- OptiTrack CSVs: seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid), plus the offset of the OptiTrack clock: +16.1 ms as documented (estimated on `random2`), or the per-take value of `gantry_optitrack_alignment/alignment_results/` (9.5 to 17.2 ms).
+
+Units as stored: UWB `range` in millimetres, FTM `dist_est` in metres, positions in millimetres.
+
+`align_to_ground_truth.py` writes, for every sample of a stream, the ground-truth position of the relevant body interpolated at the sample time, a `gt_valid` flag, and for UWB and FTM the reference range to the anchor and the ranging error:
+
+```sh
+python3 tools/align_to_ground_truth.py uwb circle -o circle_uwb_gt.csv
+python3 tools/align_to_ground_truth.py ftm random2 --gt corrected
+python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-take-shift
+```
+
+`gt_valid` is false outside the ground-truth record and inside gaps of the gantry log longer than 0.25 s while the platform moves. Every take has one such gap, of about 1 s, at the onset of the first movement; the reference interpolated across it can be off by tens of millimetres.
+
+Interpolate the ground truth at each sample instead of taking the nearest ground-truth row: at the 0.33 m/s of the trajectories, the nearest 10 Hz row can be up to 17 mm away along the path.
+
+### Ground-truth versions
+
+- `GROUND_TRUTH/`: the logged gantry positions plus the fixed offsets of the mobile elements, without correction. Accuracy against OptiTrack, over the dynamic takes: 4.55 mm RMSE for the platform, 4.46 to 4.81 mm for the tags, 7.09 mm for the mannequin feet.
+- `GROUND_TRUTH_CORRECTED/`: the same, with the platform position mapped through the position-dependent correction of the gantry (`gantry_optitrack_alignment/correction_params/2025-04-09_correction.json`), fitted on a calibration capture of 2025-04-09. It is an offline estimate of the position reached; the campaign was not acquired with the correction active. Accuracy: 3.15 mm RMSE for the platform, 3.29 to 3.84 mm for the tags, 5.43 mm for the feet. Valid only inside the calibrated region (X 300-5000 mm, Y 300-4800 mm, Z -1050 to -650 mm), which contains all the takes.
+
+Neither version resolves differences below about 1 cm between methods. The fixed sensor positions were surveyed in the uncorrected gantry coordinates; the corrected platform differs from the logged one by 3.9 to 4.4 mm on average (at most 7.7 mm).
+
+To regenerate the corrected version:
+
+```sh
+python3 gantry_optitrack_alignment/generate_corrected_ground_truth.py
+```
+
+It writes `GROUND_TRUTH_CORRECTED/{take}_ground_truth_corrected_{gantry,optitrack}.csv` in the data directory and the alignment used for the OptiTrack-coordinate files in `gantry_optitrack_alignment/alignment_results/random2_alignment_corrected.json`.
+
+### Baseline benchmark
+
+`baseline_localization.py` (2D localization of the tag with UWB and Wi-Fi FTM ranges: snapshot least squares and a constant-velocity EKF) and `baseline_rme.py` (prediction of the received power per anchor: mean, log-distance model, k-NN) implement the protocol of the paper: `random2` for calibration or training, the other takes for testing, released ground truth interpolated at each measurement, invalid samples excluded.
+
+```sh
+python3 tools/baseline_localization.py [--gt corrected] [--json results.json]
+python3 tools/baseline_rme.py [--gt corrected] [--json results.json]
+```
