@@ -22,9 +22,9 @@ def coord_sq_error(
     df_cols = ["x", "y", "z"] if df_cols is None else df_cols
     df_other_cols = ["x", "y", "z"] if df_other_cols is None else df_other_cols
 
-    assert (
-        len(df_cols) == len(df_other_cols) == 3
-    ), "df_cols and df_other_cols must have 3 elements"
+    assert len(df_cols) == len(df_other_cols) == 3, (
+        "df_cols and df_other_cols must have 3 elements"
+    )
 
     df_time = df[time_col]
     df_x = df[df_cols[0]]
@@ -103,9 +103,9 @@ def coord_shift_xyz(
     y_cols = ["y"] if y_cols is None else y_cols
     z_cols = ["z"] if z_cols is None else z_cols
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
 
     df_shifted = df.copy()
 
@@ -132,9 +132,9 @@ def coord_rotate(
 
     assert len(center) == 3, "center must have 3 elements: x, y, z"
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
 
     df_rotated = df.copy()
     cos_a = np.cos(angle)
@@ -175,9 +175,9 @@ def coord_rotate_seq(
 
     assert len(center) == 3, "center must have 3 elements: x, y, z"
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
 
     df_rotated = df.copy()
 
@@ -205,9 +205,9 @@ def coord_shift_t(
     y_cols = ["y"] if y_cols is None else y_cols
     z_cols = ["z"] if z_cols is None else z_cols
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
 
     time = df[time_col]
     time_shifted = time - t_shift
@@ -234,9 +234,9 @@ def coord_matrix_transform(
     y_cols = ["y"] if y_cols is None else y_cols
     z_cols = ["z"] if z_cols is None else z_cols
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
     assert matrix.shape == (3, 3), "matrix must be a 3x3 matrix"
     assert len(array) == 3, "array must have 3 elements"
 
@@ -266,9 +266,9 @@ def coord_matrix_transform2(
     y_cols = ["y"] if y_cols is None else y_cols
     z_cols = ["z"] if z_cols is None else z_cols
 
-    assert (
-        len(x_cols) == len(y_cols) == len(z_cols)
-    ), "x_cols, y_cols, and z_cols must have the same length"
+    assert len(x_cols) == len(y_cols) == len(z_cols), (
+        "x_cols, y_cols, and z_cols must have the same length"
+    )
     assert matrix1.shape == (3, 3), "matrix1 must be a 3x3 matrix"
     assert matrix2.shape == (3, 3), "matrix2 must be a 3x3 matrix"
     assert len(array) == 3, "array must have 3 elements"

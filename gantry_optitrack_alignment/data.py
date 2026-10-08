@@ -638,9 +638,7 @@ def get_processed_data(
         # Transform all the OptiTrack coordinates in the dataframe
         cols_params = {
             f"{axis.lower()}_cols": [
-                col
-                for col in df.columns
-                if col.startswith((f"M.{axis}", f"RB.{axis}"))
+                col for col in df.columns if col.startswith((f"M.{axis}", f"RB.{axis}"))
             ]
             for axis in ["X", "Y", "Z"]
         }
