@@ -1,72 +1,92 @@
 import itertools
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import cast
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
 
-def coord_mse(
+def coord_sq_error(
     df: pd.DataFrame,
     df_other: pd.DataFrame,
-    df_cols: list[str] = ["x", "y", "z"],
-    df_other_cols: list[str] = ["x", "y", "z"],
+    df_cols: list[str] | None = None,
+    df_other_cols: list[str] | None = None,
     time_col: str = "time",
-) -> float:
-    """Calculate the mean squared error of the coordinates of two dataframes."""
+) -> npt.NDArray[np.float64]:
+    """Per-sample squared Euclidean distance between two dataframes' coordinates.
+
+    df_other is linearly interpolated onto df's time stamps; samples outside the
+    interpolation range are NaN.
+    """
+    df_cols = ["x", "y", "z"] if df_cols is None else df_cols
+    df_other_cols = ["x", "y", "z"] if df_other_cols is None else df_other_cols
+
     assert (
         len(df_cols) == len(df_other_cols) == 3
     ), "df_cols and df_other_cols must have 3 elements"
 
-    df_time, df_x, df_y, df_z = (
-        df[time_col],
-        df[df_cols[0]],
-        df[df_cols[1]],
-        df[df_cols[2]],
-    )
+    df_time = df[time_col]
+    df_x = df[df_cols[0]]
+    df_y = df[df_cols[1]]
+    df_z = df[df_cols[2]]
 
-    df_o_time, df_o_x, df_o_y, df_o_z = (
-        df_other[time_col],
-        df_other[df_other_cols[0]],
-        df_other[df_other_cols[1]],
-        df_other[df_other_cols[2]],
-    )
+    df_o_time = df_other[time_col]
+    df_o_x = df_other[df_other_cols[0]]
+    df_o_y = df_other[df_other_cols[1]]
+    df_o_z = df_other[df_other_cols[2]]
 
     df_o_interp_x = np.interp(df_time, df_o_time, df_o_x, left=np.nan, right=np.nan)
     df_o_interp_y = np.interp(df_time, df_o_time, df_o_y, left=np.nan, right=np.nan)
     df_o_interp_z = np.interp(df_time, df_o_time, df_o_z, left=np.nan, right=np.nan)
 
-    sq = (
+    return (
         (df_x - df_o_interp_x) ** 2
         + (df_y - df_o_interp_y) ** 2
         + (df_z - df_o_interp_z) ** 2
-    )
-    
-    sqrt_sq = np.sqrt(sq)
-    
-    # Count valid (non-NaN) values
-    valid_mask = ~np.isnan(sqrt_sq)
-    valid_count = np.sum(valid_mask)
-    
-    if valid_count == 0:
-        # No valid data points - return a large penalty value
-        print(f"Warning: No valid data points in coordinate comparison. Returning penalty value.")
-        return 1e6
-    elif valid_count < 10:
-        # Very few valid points - this might indicate a problem
-        print(f"Warning: Only {valid_count} valid data points in coordinate comparison.")
-    
-    # Calculate mean of valid values only
-    result = np.mean(sqrt_sq[valid_mask])
-    
-    # Additional check for invalid result
-    if np.isnan(result) or np.isinf(result):
-        print(f"Warning: Invalid MSE result ({result}). Returning penalty value.")
-        return 1e6
-    
-    return cast(float, result)
+    ).to_numpy()
+
+
+def coord_mse(
+    df: pd.DataFrame,
+    df_other: pd.DataFrame,
+    df_cols: list[str] | None = None,
+    df_other_cols: list[str] | None = None,
+    time_col: str = "time",
+) -> float:
+    """Mean squared error (mean of the per-sample squared 3D distances)."""
+    df_cols = ["x", "y", "z"] if df_cols is None else df_cols
+    df_other_cols = ["x", "y", "z"] if df_other_cols is None else df_other_cols
+
+    err = coord_sq_error(df, df_other, df_cols, df_other_cols, time_col)
+    result = float(np.nanmean(err))
+
+    if np.isnan(result):
+        print("Warning: Invalid MSE result. Returning inf.")
+        return np.inf
+
+    return result
+
+
+def coord_mean_distance(
+    df: pd.DataFrame,
+    df_other: pd.DataFrame,
+    df_cols: list[str] | None = None,
+    df_other_cols: list[str] | None = None,
+    time_col: str = "time",
+) -> float:
+    """Mean Euclidean distance (mean per-sample 3D position error)."""
+    df_cols = ["x", "y", "z"] if df_cols is None else df_cols
+    df_other_cols = ["x", "y", "z"] if df_other_cols is None else df_other_cols
+
+    err = coord_sq_error(df, df_other, df_cols, df_other_cols, time_col)
+    result = float(np.nanmean(np.sqrt(err)))
+
+    if np.isnan(result):
+        print("Warning: Invalid mean distance result. Returning inf.")
+        return np.inf
+
+    return result
 
 
 def coord_shift_xyz(
@@ -74,11 +94,15 @@ def coord_shift_xyz(
     x_shift: float = 0,
     y_shift: float = 0,
     z_shift: float = 0,
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Shift by x, y, z the coordinates of a dataframe."""
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
+
     assert (
         len(x_cols) == len(y_cols) == len(z_cols)
     ), "x_cols, y_cols, and z_cols must have the same length"
@@ -97,11 +121,14 @@ def coord_rotate(
     axis: str,
     angle: float,
     center: tuple[float, float, float] = (0, 0, 0),
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Rotate by axis the coordinates of a dataframe by a given angle."""
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
 
     assert len(center) == 3, "center must have 3 elements: x, y, z"
 
@@ -112,14 +139,11 @@ def coord_rotate(
     df_rotated = df.copy()
     cos_a = np.cos(angle)
     sin_a = np.sin(angle)
-
     xc, yc, zc = center
 
-    x, y, z = (
-        (df[x_cols] - xc).to_numpy(),
-        (df[y_cols] - yc).to_numpy(),
-        (df[z_cols] - zc).to_numpy(),
-    )
+    x = (df[x_cols] - xc).to_numpy()
+    y = (df[y_cols] - yc).to_numpy()
+    z = (df[z_cols] - zc).to_numpy()
 
     if axis == "x":
         df_rotated[y_cols] = y * cos_a - z * sin_a + yc
@@ -140,11 +164,14 @@ def coord_rotate_seq(
     df: pd.DataFrame,
     angles: list[tuple[str, float]],
     center: tuple[float, float, float] = (0, 0, 0),
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Perform a sequence of rotations on the coordinates of a dataframe."""
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
 
     assert len(center) == 3, "center must have 3 elements: x, y, z"
 
@@ -166,13 +193,17 @@ def coord_shift_t(
     df: pd.DataFrame,
     t_shift: float,
     time_col: str = "time",
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Shift by time the coordinates of a dataframe."""
     if t_shift == 0.0:
         return df
+
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
 
     assert (
         len(x_cols) == len(y_cols) == len(z_cols)
@@ -194,11 +225,15 @@ def coord_matrix_transform(
     df: pd.DataFrame,
     matrix: npt.NDArray[np.float64],
     array: npt.NDArray[np.float64],
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """Transform the coordinates of a dataframe with a transformation matrix."""
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
+
     assert (
         len(x_cols) == len(y_cols) == len(z_cols)
     ), "x_cols, y_cols, and z_cols must have the same length"
@@ -219,14 +254,18 @@ def coord_matrix_transform2(
     matrix1: npt.NDArray[np.float64],
     matrix2: npt.NDArray[np.float64],
     array: npt.NDArray[np.float64],
-    x_cols: list[str] = ["x"],
-    y_cols: list[str] = ["y"],
-    z_cols: list[str] = ["z"],
+    x_cols: list[str] | None = None,
+    y_cols: list[str] | None = None,
+    z_cols: list[str] | None = None,
 ) -> pd.DataFrame:
     """
     Transform the coordinates of a dataframe with first and second order
     transformation matrices.
     """
+    x_cols = ["x"] if x_cols is None else x_cols
+    y_cols = ["y"] if y_cols is None else y_cols
+    z_cols = ["z"] if z_cols is None else z_cols
+
     assert (
         len(x_cols) == len(y_cols) == len(z_cols)
     ), "x_cols, y_cols, and z_cols must have the same length"
@@ -238,15 +277,13 @@ def coord_matrix_transform2(
 
     for x, y, z in zip(x_cols, y_cols, z_cols):
         data = df_tr[[x, y, z]]
-        df_tr[[x, y, z]] = data @ matrix1 + data**2 @ matrix2 + array
+        df_tr[[x, y, z]] = data @ matrix1.T + data**2 @ matrix2.T + array
 
     return df_tr
 
 
 @dataclass
 class Transform(ABC):
-    pass
-
     @abstractmethod
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
         pass
@@ -318,7 +355,7 @@ class TransformRotateCenter(Transform):
     z_cols: list[str] = field(default_factory=lambda: ["z"])
 
     def apply(self, df: pd.DataFrame) -> pd.DataFrame:
-        center = tuple(df[self.center_cols].mean())
+        center = tuple(df[self.center_cols].mean())  # type: ignore
         return coord_rotate(
             df, self.axis, self.angle, center, self.x_cols, self.y_cols, self.z_cols
         )

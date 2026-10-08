@@ -6,14 +6,14 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from data import load_bad_frames, load_gantry_data, load_optitrack_data, load_optitrack_metadata
+from data import load_gantry_data, load_optitrack_data, load_optitrack_metadata
 from coordinates_utils import (
     TransformRotateCenter,
     TransformRotate,
     TransformShiftT,
     TransformShiftXYZ,
     coord_transform,
-    coord_mse,
+    coord_mean_distance,
 )
 import numpy as np
 import scipy as scp
@@ -110,22 +110,19 @@ def validate_alignment_params(params: list[float]) -> tuple[bool, str]:
 def get_aligned_data(
     gantry_filename: str,
     optitrack_filename: str,
-    bad_frames: list[tuple[int, int]] = None,
     alignment_init_params: list[float] = None,
     fix_time_shift: float = None,
     max_rotation_deg: float = None,
 ) -> tuple[np.ndarray, float, int]:
     """Process and align gantry and OptiTrack data.
 
-    This function loads gantry and OptiTrack data, aligns them temporally and spatially,
-    and handles bad frames. It performs only alignment (translation, rotation, and time shift)
+    This function loads gantry and OptiTrack data and aligns them temporally and spatially.
+    It performs only alignment (translation, rotation, and time shift)
     without the more complex calibration transformations.
 
     Args:
         gantry_filename (str): Path to the gantry data CSV file.
         optitrack_filename (str): Path to the OptiTrack data CSV file.
-        bad_frames (list[tuple[int, int]], optional): List of frame ranges to
-            exclude. Defaults to None.
         alignment_init_params (list[float], optional): Initial alignment
             parameters [x_shift, y_shift, z_shift, rot_x, rot_y, rot_z, t_shift].
             Defaults to None.
@@ -280,7 +277,7 @@ def get_aligned_data(
     
     # Test initial parameters before optimization
     try:
-        initial_error = coord_mse(df_gantry_tr, coord_transform_array(x0, df_optitrack_tr))
+        initial_error = coord_mean_distance(df_gantry_tr, coord_transform_array(x0, df_optitrack_tr))
         logger.info(f"Initial error with starting parameters: {initial_error:.6f}")
         
         if initial_error >= 1e6:
@@ -290,7 +287,7 @@ def get_aligned_data(
         raise
     
     res = scp.optimize.minimize(
-        fun=lambda x: coord_mse(
+        fun=lambda x: coord_mean_distance(
             df_gantry_tr, coord_transform_array(x, df_optitrack_tr)
         ),
         x0=x0,
@@ -323,16 +320,6 @@ def get_aligned_data(
     logger.info("Alignment completed. Parameters: %s", alignment_params)
 
     # -------------------------------------------------------------------------
-    # Apply bad frames filtering if provided
-    # -------------------------------------------------------------------------
-
-    if bad_frames:
-        # Apply bad frames to the data used for final error calculation
-        coord_cols = [col for col in df.columns if col not in ("time", "frame")]
-        for start, end in bad_frames:
-            df.loc[start:end, coord_cols] = np.nan
-
-    # -------------------------------------------------------------------------
     # Calculate final alignment error
     # -------------------------------------------------------------------------
 
@@ -352,7 +339,7 @@ def get_aligned_data(
     df_gantry_tr = df[["time", "GAN.X", "GAN.Y", "GAN.Z"]]
     df_gantry_tr.columns = ["time", "x", "y", "z"]
     
-    final_error = coord_mse(df_gantry_tr, df_optitrack_aligned)
+    final_error = coord_mean_distance(df_gantry_tr, df_optitrack_aligned)
 
     return alignment_params, final_error, optimization_sample_count
 
@@ -395,20 +382,6 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
-        "--remove-bad-frames",
-        action=argparse.BooleanOptionalAction,
-        default=False,
-        help="Remove bad frames from the data",
-    )
-
-    parser.add_argument(
-        "--bad-frames",
-        type=str,
-        default="bad_frames.json",
-        help="Path to bad frames data file",
-    )
-
-    parser.add_argument(
         "--alignment-init",
         type=str,
         default=str(SCRIPT_DIR / "alignment_init.json"),
@@ -448,14 +421,6 @@ if __name__ == "__main__":
         print(f"Loaded alignment parameters: {alignment_params}")
         sys.exit(0)
 
-    bad_frames = None
-    if args.remove_bad_frames: 
-        if not os.path.exists(args.bad_frames):
-            print(f"Bad frames file not found: {args.bad_frames}")
-            sys.exit(1)
-        print(f"Loading bad frames from: {args.bad_frames}")
-        bad_frames = load_bad_frames(args.bad_frames)
-
     alignment_init_params = None
     if args.alignment_init:
         if not os.path.exists(args.alignment_init):
@@ -469,7 +434,6 @@ if __name__ == "__main__":
     alignment_params, final_error, sample_count = get_aligned_data(
         args.gantry,
         args.optitrack,
-        bad_frames=bad_frames,
         alignment_init_params=alignment_init_params,
         fix_time_shift=args.fix_time_shift,
         max_rotation_deg=args.max_rotation,

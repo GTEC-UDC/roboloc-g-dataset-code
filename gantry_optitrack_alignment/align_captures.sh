@@ -29,7 +29,6 @@ for capture_name in "${capture_names[@]}"; do
         --gantry "$gantry_file"
         --optitrack "$optitrack_file"
         --alignment-json "$OUTPUT_DIR/${capture_name}_alignment.json"
-        --no-remove-bad-frames
         --alignment-init "$SCRIPT_DIR/alignment_init.json"
         --max-rotation "$max_rotation"
     )

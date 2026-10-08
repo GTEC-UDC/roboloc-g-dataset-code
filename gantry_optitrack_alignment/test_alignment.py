@@ -66,7 +66,6 @@ def test_alignment(dataset_name: str = "circle", extra_args: list = None):
         "--optitrack", optitrack_file,
         "--alignment", alignment_file,
         "--alignment-json", alignment_json_file,
-        "--no-remove-bad-frames",
         "--alignment-init", str(SCRIPT_DIR / "alignment_init.json"),
     ]
     
