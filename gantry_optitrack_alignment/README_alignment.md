@@ -4,9 +4,9 @@ This document describes the new `run_alignment.py` program, which performs only 
 
 ## Overview
 
-The original `run_calibration.py` program performs two main operations:
+The `run_calibration.py` program of the [linuxcnc_gantry_robot](https://github.com/GTEC-UDC/linuxcnc_gantry_robot) repository (`calibration/src/`) performs two main operations:
 1. **Alignment**: Basic coordinate system alignment using translation, rotation, and time shift (7 parameters)
-2. **Calibration**: Complex nonlinear corrections using first and second-order transformation matrices (18 parameters total)
+2. **Calibration**: Position-dependent correction of the gantry with a polynomial model
 
 The new `run_alignment.py` program performs **only the alignment step**, which is often sufficient for many applications and is much faster to compute.
 
@@ -73,8 +73,6 @@ python run_alignment.py \
     --alignment-json alignment_params.json \
     --fix-time-shift -8.5 \
     --max-rotation 10.0 \
-    --remove-bad-frames \
-    --bad-frames bad_frames.json \
     --alignment-init alignment_init.json
 ```
 
@@ -86,8 +84,6 @@ python run_alignment.py \
 - `--alignment-json`: Path to save alignment parameters in JSON format with full precision
 - `--fix-time-shift`: Fix time shift to this value (seconds) instead of optimizing it
 - `--max-rotation`: Maximum allowed rotation in degrees (applies to all three axes)
-- `--remove-bad-frames`: Remove bad frames from data when a bad-frames file is supplied (default: False)
-- `--bad-frames`: Path to bad frames data file (default: bad_frames.json)
 - `--alignment-init`: Path to initial alignment parameters file (default: alignment_init.json)
 
 ## New Features
@@ -224,12 +220,12 @@ Available test datasets: `circle`, `random1`, `random2`, `zigzag1`, `zigzag2`, `
 
 | Feature | `run_alignment.py` | `run_calibration.py` |
 |---------|-------------------|----------------------|
-| Parameters | 6-7 (translation, rotation, time) | 25 (7 alignment + 18 calibration) |
-| Transformations | Linear (rigid body) | Nonlinear (quadratic corrections) |
+| Parameters | 6-7 (translation, rotation, time) | 7 alignment + those of the correction model |
+| Transformations | Linear (rigid body) | Nonlinear (polynomial correction) |
 | Computation Time | Fast | Slower |
 | Accuracy | Good for basic alignment | Higher precision |
 | Use Case | Initial alignment, quick setup | Final precision calibration |
-| Output Formats | .npy + .json | .npy only |
+| Output Formats | .npy + .json | .json |
 | Constraints | Time shift, rotation bounds | None |
 
 ## Mathematical Model
@@ -256,12 +252,13 @@ The alignment applies the following transformations in order:
 
 ### Full Calibration Model (for reference)
 
-The full calibration uses: `pos_optitrack = pos_gantry * A + pos_gantry² * B + C`
+The full calibration uses: `pos_corrected = c + A_1 * pos_gantry + A_2 * pos_gantry² + ... + A_n * pos_gantry^n`
 
 Where:
-- `A`: 3×3 first-order transformation matrix
-- `B`: 3×3 second-order transformation matrix  
-- `C`: 3×1 offset vector
+- `A_k`: 3×3 matrix of the terms of order k (the powers are taken element by element)
+- `c`: 3×1 offset vector
+
+See the README of `calibration/src/` in the linuxcnc_gantry_robot repository.
 
 ## Output
 
