@@ -1,202 +1,369 @@
-#!/usr/bin/env python3
 """Generate the corrected ground truth of RoboLoc-G (offline estimate).
 
-The released ground truth (GROUND_TRUTH/) holds the commanded gantry positions
-as logged during the campaign, without correction. This script produces a
-second version in which the platform position is mapped through the
-position-dependent correction of the gantry,
+The released ground truth (GROUND_TRUTH/) holds the raw commanded gantry
+positions logged during the campaign, without correction. This script
+produces a new version in which the platform position is mapped through
+the position-dependent correction of the gantry,
 
-    x' = A x + B x^2 + c,
+    x' = c + A_1 x + A_2 x^2 + ... + A_n x^n,
 
-fitted on the calibration capture of 2025-04-09 (correction_params/). x' is an
-offline estimate of the position the platform actually reached; the campaign
-was NOT acquired with the correction applied online. The mobile elements are
-placed at their released fixed offsets from the corrected platform, as in the
-paper's validation (correcting the platform first and adding the offset after,
-because the correction is not linear).
+where x is the raw position vector, and x' is the corrected position
+vector. The powers are taken element by element. Its parameters were
+fitted on the calibration capture of 2025-04-09 (correction_params/).
+The mobile elements are placed at their released fixed offsets from the
+corrected z-axis platform.
 
-Outputs, in GROUND_TRUTH_CORRECTED/ of the data directory (same columns and
-timestamps as the released files):
+The script writes in GROUND_TRUTH_CORRECTED/ these files:
 
     {take}_ground_truth_corrected_gantry.csv
     {take}_ground_truth_corrected_optitrack.csv
 
 The OptiTrack-coordinate version needs an alignment fitted against the
-corrected platform. As for the released ground truth, it is estimated on the
-random2 take (rigid transformation and clock offset, first 6 s and residuals of
-15 mm or more excluded) and saved in
-alignment_results/random2_alignment_corrected.json, in the same format and
-convention as random2_alignment.json.
+corrected platform. The alignment is estimated on the random2 take
+and saved in alignment_results/random2_alignment_corrected.json, in the
+same format as random2_alignment.json.
 
-The correction was fitted on X in [300, 5000] mm, Y in [300, 4800] mm and
-Z in [-1050, -650] mm; all RoboLoc-G trajectories lie inside that region, and
-the script refuses to extrapolate beyond it.
+The correction was fitted on X in [300, 5000] mm, Y in [300, 4800] mm
+and Z in [-1050, -650] mm; all RoboLoc-G trajectories lie inside that
+region, and the script does not extrapolate beyond it.
 """
 
 import argparse
 import json
+import logging
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
+from data import CorrectionModel, load_correction_params
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent / "tools"))
-import roboloc_io as rio  # noqa: E402
+import roboloc_io as rio
 
-PARAMS = SCRIPT_DIR / "correction_params" / "2025-04-09_correction.json"
-OFFSETS = SCRIPT_DIR / "relative_position_results" / "still_relative_positions.json"
-ALIGNMENT_OUT = SCRIPT_DIR / "alignment_results" / "random2_alignment_corrected.json"
-SKIP_INITIAL_S = 6.0
-DROPOUT_MM = 15.0
+logger = logging.getLogger(__name__)
 
+CORRECTION_FILE = SCRIPT_DIR / "correction_params" / "2025-04-09_correction.json"
+OFFSETS_FILE = (
+    SCRIPT_DIR / "relative_position_results" / "still_relative_positions.json"
+)
+ALIGNMENT_FILE = SCRIPT_DIR / "alignment_results" / "random2_alignment_corrected.json"
 
-def load_params(path=PARAMS):
-    with open(path) as f:
-        p = json.load(f)
-    return np.array(p["A"]), np.array(p["B"]), np.array(p["c"]), p["calibrated_region_mm"]
+# Take used to fit the alignment of OptiTrack with the gantry
+ALIGNMENT_TAKE = "random2"
 
+# Rigid body of the z-axis platform of the gantry, and the mobile elements that
+# are at a fixed offset from it
+GANTRY_BODY = "Grua"
+MOBILE_ELEMENTS = ["UWB_tag", "FTM_tag", "Feet"]
 
-def correct(p, A, B, c):
-    return p @ A.T + (p**2) @ B.T + c
+SKIP_INITIAL_S = 6.0  # s, first seconds of the take not used to fit the alignment
+DROPOUT_MM = 15.0  # mm, samples at this distance or more are tracking errors
+MAX_TIME_OFFSET_S = 0.02  # s, largest time offset of the search
 
+XYZ = ["X", "Y", "Z"]
 
-def check_region(p, region, take):
-    lo = np.array([region["X"][0], region["Y"][0], region["Z"][0]])
-    hi = np.array([region["X"][1], region["Y"][1], region["Z"][1]])
-    if ((p < lo) | (p > hi)).any():
-        raise SystemExit(f"{take}: positions outside the calibrated region {region}; not extrapolating")
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool_]
 
-
-def load_offsets():
-    with open(OFFSETS) as f:
-        rel = json.load(f)
-    return {k: np.array([v["mean_gantry_relative_position"][a] for a in "xyz"])
-            for k, v in rel.items() if v.get("status") == "analyzed"}
-
-
-def corrected_gantry(take, A, B, c, region, offsets):
-    g = pd.read_csv(rio.DATA_DIR / "GANTRY_MEASUREMENTS" / f"{take}_gantry.csv")
-    p = g[["x", "y", "z"]].to_numpy(dtype=float)
-    check_region(p, region, take)
-    pc = correct(p, A, B, c)
-    out = pd.DataFrame({"time": g["time"].to_numpy()})
-    for i, a in enumerate("XYZ"):
-        out[f"Grua.{a}"] = pc[:, i]
-    for body in ["UWB_tag", "FTM_tag", "Feet"]:
-        for i, a in enumerate("XYZ"):
-            out[f"{body}.{a}"] = pc[:, i] + offsets[body][i]
-    return out
+# Limits of the calibrated region: for each axis (X, Y, Z), the lowest and the
+# highest position in mm
+Region = dict[str, list[float]]
 
 
-def kabsch(a, b):
-    ca, cb = a.mean(axis=0), b.mean(axis=0)
-    u, _, vt = np.linalg.svd((a - ca).T @ (b - cb))
-    d = np.sign(np.linalg.det(vt.T @ u.T))
-    R = vt.T @ np.diag([1.0, 1.0, d]) @ u.T
-    return R, cb - R @ ca
+@dataclass
+class Alignment:
+    """Alignment of OptiTrack with the gantry.
 
-
-def fit_alignment(gt, take="random2"):
-    """Rigid transform and extra clock offset mapping OptiTrack Grua onto gt."""
-    opt = rio.load_optitrack(take, "Grua")
-    t = opt["time"].to_numpy()
-    rb = opt[["X", "Y", "Z"]].to_numpy()
-    cols = [f"Grua.{a}" for a in "XYZ"]
-    ok0 = ~np.isnan(rb).any(axis=1) & ((t - t[0]) >= SKIP_INITIAL_S)
-
-    def pairs(dt, mask):
-        tgt, valid = rio.interpolate_ground_truth(t + dt, gt, cols)
-        m = mask & valid
-        return rb[m], tgt[m]
-
-    def solve(mask):
-        def cost(dt):
-            a, b = pairs(dt, mask)
-            R, tr = kabsch(a, b)
-            return float(np.mean(np.sum((a @ R.T + tr - b) ** 2, axis=1)))
-        dt = minimize_scalar(cost, bounds=(-0.02, 0.02), method="bounded", options={"xatol": 1e-5}).x
-        a, b = pairs(dt, mask)
-        R, tr = kabsch(a, b)
-        return dt, R, tr
-
-    dt, R, tr = solve(ok0)
-    tgt, valid = rio.interpolate_ground_truth(t + dt, gt, cols)
-    res = np.linalg.norm(rb @ R.T + tr - tgt, axis=1)
-    clean = ok0 & valid & (res < DROPOUT_MM)
-    dt, R, tr = solve(clean)
-    a, b = pairs(dt, clean)
-    rms = float(np.sqrt(np.mean(np.sum((a @ R.T + tr - b) ** 2, axis=1))))
-    return dt, R, tr, rms, int(len(a))
-
-
-def to_release_convention(R, tr):
-    """x_G = R x_O + tr as the translation and angles of random2_alignment.json.
-
-    The released files use x_G = Rz(tz) Ry'(ty) Rx(tx) (x_O + t), where Ry' is
-    the rotation of coordinates_utils.coord_rotate about y, which equals the
-    usual right-handed rotation by -ty.
+    A position in OptiTrack coordinates is transformed to gantry coordinates
+    with ``rotation @ position + translation``.
     """
-    a, b, cc = Rotation.from_matrix(R).as_euler("ZYX")
-    return R.T @ tr, (cc, -b, a)
+
+    time_offset: float  # s, added to the time shift of OptiTrack of the dataset
+    rotation: FloatArray  # 3x3 rotation matrix
+    translation: FloatArray  # mm, x, y, z
+    rms: float  # mm, RMS distance between OptiTrack and the gantry
+    num_samples: int  # samples used to fit the alignment
 
 
-def save_alignment(dt_extra, R, tr, rms, n):
-    t, (rx, ry, rz) = to_release_convention(R, tr)
-    shift = rio.OPTITRACK_TIME_SHIFT_S + dt_extra
+def body_columns(body: str) -> list[str]:
+    """Names of the X, Y, Z columns of a body in the ground-truth files."""
+    return [f"{body}.{axis}" for axis in XYZ]
+
+
+def load_calibrated_region(path: Path = CORRECTION_FILE) -> Region:
+    """Load the region where the correction model was fitted."""
+    with open(path) as f:
+        return json.load(f)["calibrated_region_mm"]
+
+
+def check_calibrated_region(positions: FloatArray, region: Region, take: str) -> None:
+    """Stop the script if any position is outside the calibrated region."""
+    lower = np.array([region[axis][0] for axis in XYZ])
+    upper = np.array([region[axis][1] for axis in XYZ])
+    if ((positions < lower) | (positions > upper)).any():
+        raise ValueError(
+            f"{take}: positions outside the calibrated region {region}; "
+            "not extrapolating"
+        )
+
+
+def load_offsets() -> dict[str, FloatArray]:
+    """Load the offset of each mobile element from the gantry position.
+
+    Returns the offset of each element in gantry coordinates (x, y, z), in mm.
+    """
+    with open(OFFSETS_FILE) as f:
+        relative_positions = json.load(f)
+    return {
+        body: np.array([result["mean_gantry_relative_position"][a] for a in "xyz"])
+        for body, result in relative_positions.items()
+        if result.get("status") == "analyzed"
+    }
+
+
+def corrected_ground_truth(
+    take: str, model: CorrectionModel, region: Region, offsets: dict[str, FloatArray]
+) -> pd.DataFrame:
+    """Compute the corrected ground truth of a take, in gantry coordinates.
+
+    The gantry positions are corrected with ``model``. Each mobile element is
+    placed at its offset from the corrected gantry position.
+    """
+    gantry = pd.read_csv(rio.DATA_DIR / "GANTRY_MEASUREMENTS" / f"{take}_gantry.csv")
+    positions = gantry[["x", "y", "z"]].to_numpy(dtype=float)
+    check_calibrated_region(positions, region, take)
+    corrected = model.apply(positions)
+
+    ground_truth = pd.DataFrame({"time": gantry["time"].to_numpy()})
+
+    for i, axis in enumerate(XYZ):
+        ground_truth[f"{GANTRY_BODY}.{axis}"] = corrected[:, i]
+
+    for body in MOBILE_ELEMENTS:
+        for i, axis in enumerate(XYZ):
+            ground_truth[f"{body}.{axis}"] = corrected[:, i] + offsets[body][i]
+
+    return ground_truth
+
+
+def fit_rigid_transform(
+    source: FloatArray, target: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """Find the rotation and the translation that best move ``source`` to ``target``.
+
+    Both arrays have one x, y, z row per point. The result minimizes the squared
+    distance between ``source @ rotation.T + translation`` and ``target``
+    (Kabsch algorithm).
+    """
+    source_center = source.mean(axis=0)
+    target_center = target.mean(axis=0)
+
+    best_rotation, _ = Rotation.align_vectors(
+        target - target_center, source - source_center
+    )
+
+    rotation = best_rotation.as_matrix()
+    return rotation, target_center - rotation @ source_center
+
+
+def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Alignment:
+    """Fit the alignment of OptiTrack with the gantry positions of ``ground_truth``.
+
+    The alignment is a rotation, a translation and a time offset. It is fitted
+    twice: first with all the samples, and then without the tracking errors of
+    OptiTrack (samples at DROPOUT_MM or more from the gantry). The first seconds
+    of the take are not used.
+
+    This is the same alignment that ``get_processed_data`` of data.py fits. There,
+    all the parameters are found with a numerical minimization. Here, only the
+    time offset is found that way, and the rotation and the translation of each
+    time offset are computed with the Kabsch algorithm.
+    """
+    optitrack = rio.load_optitrack(take, GANTRY_BODY)
+    time = optitrack["time"].to_numpy()
+    optitrack_xyz = optitrack[XYZ].to_numpy()
+    gantry_cols = body_columns(GANTRY_BODY)
+
+    has_position = ~np.isnan(optitrack_xyz).any(axis=1)
+    usable = has_position & ((time - time[0]) >= SKIP_INITIAL_S)
+
+    def pair_positions(
+        time_offset: float, samples: BoolArray
+    ) -> tuple[FloatArray, FloatArray]:
+        """OptiTrack positions of ``samples`` and gantry positions at the same times."""
+        gantry_xyz, valid = rio.interpolate_ground_truth(
+            time + time_offset, ground_truth, gantry_cols
+        )
+        selected = samples & valid
+        return optitrack_xyz[selected], gantry_xyz[selected]
+
+    def mse(time_offset: float, samples: BoolArray) -> float:
+        """Error of the best rigid transformation for a given time offset."""
+        source, target = pair_positions(time_offset, samples)
+        rotation, translation = fit_rigid_transform(source, target)
+        error = source @ rotation.T + translation - target
+        return float(np.mean(np.sum(error**2, axis=1)))
+
+    def fit(samples: BoolArray) -> tuple[float, FloatArray, FloatArray]:
+        """Fit the time offset, the rotation and the translation with ``samples``."""
+        res = minimize_scalar(
+            lambda time_offset: mse(time_offset, samples),
+            bounds=(-MAX_TIME_OFFSET_S, MAX_TIME_OFFSET_S),
+            method="bounded",
+            options={"xatol": 1e-5},
+        )
+        if not res.success:
+            logger.warning("Minimization did not converge")
+        time_offset = res.x
+        source, target = pair_positions(time_offset, samples)
+        rotation, translation = fit_rigid_transform(source, target)
+        return time_offset, rotation, translation
+
+    # First fit
+    time_offset, rotation, translation = fit(usable)
+
+    # Second fit discarding tracking errors of OptiTrack
+    gantry_xyz, valid = rio.interpolate_ground_truth(
+        time + time_offset, ground_truth, gantry_cols
+    )
+
+    distance = np.linalg.norm(
+        optitrack_xyz @ rotation.T + translation - gantry_xyz, axis=1
+    )
+
+    without_tracking_errors = usable & valid & (distance < DROPOUT_MM)
+    time_offset, rotation, translation = fit(without_tracking_errors)
+
+    source, target = pair_positions(time_offset, without_tracking_errors)
+    error = source @ rotation.T + translation - target
+    rms = float(np.sqrt(np.mean(np.sum(error**2, axis=1))))
+
+    return Alignment(time_offset, rotation, translation, rms, len(source))
+
+
+def to_release_convention(
+    rotation: FloatArray, translation: FloatArray
+) -> tuple[FloatArray, tuple[float, float, float]]:
+    """Convert an alignment to the parameters used in random2_alignment.json.
+
+    The alignment of this script is x_G = R x_O + t. The released files use
+    x_G = Rz(rz) Ry'(ry) Rx(rx) (x_O + shift), where Ry' is the rotation of
+    coordinates_utils.coord_rotate about y, which equals the usual right-handed
+    rotation by -ry.
+
+    Returns the shift (x, y, z) in mm and the angles (rx, ry, rz) in radians.
+    """
+    angle_z, angle_y, angle_x = Rotation.from_matrix(rotation).as_euler("ZYX")
+    return rotation.T @ translation, (angle_x, -angle_y, angle_z)
+
+
+def save_alignment(alignment: Alignment) -> None:
+    """Save the alignment in ALIGNMENT_FILE, in the format of random2_alignment.json."""
+    shift, (rx, ry, rz) = to_release_convention(
+        alignment.rotation, alignment.translation
+    )
+    time_shift = rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset
     data = {
         "metadata": {
-            "timestamp": datetime.now().isoformat(),
+            "timestamp": datetime.now().isoformat(),  # noqa: DTZ005
             "program": "generate_corrected_ground_truth.py",
             "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform "
-                           "positions of the random2 take (same convention as random2_alignment.json)",
+            "positions of the random2 take (same convention as random2_alignment.json)",
         },
         "alignment_parameters": {
-            "translation": {"x_shift_mm": float(t[0]), "y_shift_mm": float(t[1]), "z_shift_mm": float(t[2])},
-            "rotation": {"x_rotation_rad": float(rx), "y_rotation_rad": float(ry), "z_rotation_rad": float(rz),
-                         "x_rotation_deg": float(np.degrees(rx)), "y_rotation_deg": float(np.degrees(ry)),
-                         "z_rotation_deg": float(np.degrees(rz))},
-            "time_shift": {"t_shift_seconds": float(shift)},
-            "matrix_optitrack_to_gantry": {"R": R.tolist(), "t_mm": tr.tolist()},
+            "translation": {
+                "x_shift_mm": float(shift[0]),
+                "y_shift_mm": float(shift[1]),
+                "z_shift_mm": float(shift[2]),
+            },
+            "rotation": {
+                "x_rotation_rad": float(rx),
+                "y_rotation_rad": float(ry),
+                "z_rotation_rad": float(rz),
+                "x_rotation_deg": float(np.degrees(rx)),
+                "y_rotation_deg": float(np.degrees(ry)),
+                "z_rotation_deg": float(np.degrees(rz)),
+            },
+            "time_shift": {"t_shift_seconds": float(time_shift)},
+            "matrix_optitrack_to_gantry": {
+                "R": alignment.rotation.tolist(),
+                "t_mm": alignment.translation.tolist(),
+            },
         },
-        "results": {"rms_error_mm": rms, "input_samples_used": n},
+        "results": {
+            "rms_error_mm": alignment.rms,
+            "input_samples_used": alignment.num_samples,
+        },
     }
-    ALIGNMENT_OUT.write_text(json.dumps(data, indent=2))
+    ALIGNMENT_FILE.write_text(json.dumps(data, indent=2))
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--takes", nargs="+", default=rio.TAKES)
-    ap.add_argument("--output-dir", type=Path, default=rio.DATA_DIR / "GROUND_TRUTH_CORRECTED")
-    args = ap.parse_args()
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--takes", nargs="+", default=rio.TAKES)
+    parser.add_argument(
+        "--output-dir", type=Path, default=rio.DATA_DIR / "GROUND_TRUTH_CORRECTED"
+    )
+    args = parser.parse_args()
 
-    A, B, c, region = load_params()
+    model = load_correction_params(CORRECTION_FILE)
+    region = load_calibrated_region()
     offsets = load_offsets()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    ref = corrected_gantry("random2", A, B, c, region, offsets)
-    dt, R, tr, rms, n = fit_alignment(ref)
-    save_alignment(dt, R, tr, rms, n)
-    print(f"alignment on random2 (corrected): RMS {rms:.2f} mm over {n} samples, "
-          f"clock offset {1e3 * (rio.OPTITRACK_TIME_SHIFT_S + dt):.2f} ms -> {ALIGNMENT_OUT.name}")
+    # Alignment of OptiTrack with the corrected gantry positions
+    alignment = fit_alignment(
+        corrected_ground_truth(ALIGNMENT_TAKE, model, region, offsets)
+    )
+    save_alignment(alignment)
+    time_shift = rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset
+    print(
+        f"alignment on random2 (corrected): RMS {alignment.rms:.2f} mm "
+        f"over {alignment.num_samples} samples, "
+        f"clock offset {1e3 * time_shift:.2f} ms -> {ALIGNMENT_FILE.name}"
+    )
 
+    gantry_cols = body_columns(GANTRY_BODY)
     for take in args.takes:
-        gtc = corrected_gantry(take, A, B, c, region, offsets)
-        gtc.to_csv(args.output_dir / f"{take}_ground_truth_corrected_gantry.csv", index=False)
-        opt = gtc.copy()
+        # Corrected ground truth in gantry coordinates
+        in_gantry = corrected_ground_truth(take, model, region, offsets)
+        in_gantry.to_csv(
+            args.output_dir / f"{take}_ground_truth_corrected_gantry.csv", index=False
+        )
+
+        # The same in OptiTrack coordinates, with the inverse of the alignment
+        in_optitrack = in_gantry.copy()
+
         for body in rio.BODIES:
-            cols = [f"{body}.{a}" for a in "XYZ"]
-            opt[cols] = (gtc[cols].to_numpy() - tr) @ R  # inverse of x_G = R x_O + tr
-        opt.to_csv(args.output_dir / f"{take}_ground_truth_corrected_optitrack.csv", index=False)
+            cols = body_columns(body)
+            in_optitrack[cols] = (
+                in_gantry[cols].to_numpy() - alignment.translation
+            ) @ alignment.rotation
+
+        in_optitrack.to_csv(
+            args.output_dir / f"{take}_ground_truth_corrected_optitrack.csv",
+            index=False,
+        )
+
+        # Distance between the corrected and the released gantry positions
         released = rio.load_ground_truth(take)
-        d = np.linalg.norm(gtc[[f"Grua.{a}" for a in "XYZ"]].to_numpy()
-                           - released[[f"Grua.{a}" for a in "XYZ"]].to_numpy(), axis=1)
-        print(f"{take:8s} {len(gtc):5d} rows; |corrected - released| platform: "
-              f"mean {d.mean():.2f} mm, max {d.max():.2f} mm")
+        distance = np.linalg.norm(
+            in_gantry[gantry_cols].to_numpy() - released[gantry_cols].to_numpy(),
+            axis=1,
+        )
+        print(
+            f"{take:8s} {len(in_gantry):5d} rows; |corrected - released| platform: "
+            f"mean {distance.mean():.2f} mm, max {distance.max():.2f} mm"
+        )
 
 
 if __name__ == "__main__":
