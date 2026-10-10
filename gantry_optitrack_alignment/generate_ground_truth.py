@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from alignment import load_alignment
 from data import AlignmentTransform
 from scipy.spatial.transform import Rotation
 
@@ -98,28 +99,6 @@ def load_relative_positions_gantry(json_file: str) -> dict:
             )
 
     return relative_positions
-
-
-def load_alignment(json_file: str) -> AlignmentTransform:
-    """
-    Load the alignment from JSON file.
-
-    Args:
-        json_file: Path to alignment JSON file
-
-    Returns:
-        Alignment of the OptiTrack positions with the gantry positions
-    """
-    logger.info(f"Loading alignment parameters: {json_file}")
-    with open(json_file, "r") as f:
-        alignment_data = json.load(f)
-
-    alignment = AlignmentTransform.model_validate(
-        alignment_data["alignment_parameters"]
-    )
-
-    logger.info(f"Time shift: {alignment.time_offset:.6f} seconds")
-    return alignment
 
 
 def calculate_absolute_positions_gantry(
@@ -309,7 +288,9 @@ def main():
         # Load input data
         gantry_df = load_gantry_trajectory(args.gantry_csv)
         relative_positions = load_relative_positions_gantry(args.relative_positions)
+        logger.info(f"Loading alignment parameters: {args.alignment_json}")
         alignment = load_alignment(args.alignment_json)
+        logger.info(f"Time shift: {alignment.time_offset:.6f} seconds")
 
         # Generate ground truth in gantry coordinates
         logger.info("Generating ground truth in gantry coordinates...")

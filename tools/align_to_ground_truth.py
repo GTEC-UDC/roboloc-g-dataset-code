@@ -21,7 +21,6 @@ the reference by up to about 17 mm.
 """
 
 import argparse
-import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -37,8 +36,8 @@ ALIGNMENT_DIR = TOOLS_DIR.parent / "gantry_optitrack_alignment"
 sys.path.insert(0, str(TOOLS_DIR))
 sys.path.insert(0, str(ALIGNMENT_DIR))
 import roboloc_io as rio
+from alignment import load_alignment
 from data import (  # pyright: ignore[reportAttributeAccessIssue]
-    AlignmentTransform,
     load_optitrack_data,
     load_optitrack_metadata,
 )
@@ -78,12 +77,6 @@ MODALITIES = {
 
 # Column of the measured range in the streams that have one
 RANGE_COLUMN = {"uwb": "range_m", "ftm": "dist_m"}
-
-
-def load_alignment(take: str) -> AlignmentTransform:
-    """Load the alignment of OptiTrack with the gantry fitted on a take."""
-    with open(ALIGNMENT_DIR / "alignment_results" / f"{take}_alignment.json") as f:
-        return AlignmentTransform.model_validate(json.load(f)["alignment_parameters"])
 
 
 def main() -> None:
@@ -128,7 +121,9 @@ def main() -> None:
     if args.modality == "optitrack":
         body = args.body or "Grua"
         alignment_take = args.take if args.per_take_alignment else REFERENCE_TAKE
-        alignment = load_alignment(alignment_take)
+        alignment = load_alignment(
+            ALIGNMENT_DIR / "alignment_results" / f"{alignment_take}_alignment.json"
+        )
 
         optitrack_file = (
             rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{args.take}_optitrack.csv"

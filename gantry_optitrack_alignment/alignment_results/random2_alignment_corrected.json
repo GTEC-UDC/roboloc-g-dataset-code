@@ -1,24 +1,30 @@
 {
   "metadata": {
-    "timestamp": "2026-10-10T20:27:05.992971",
+    "timestamp": "2026-10-10T22:21:36.212841",
     "program": "generate_corrected_ground_truth.py",
-    "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform positions of the random2 take"
+    "description": "Gantry-OptiTrack alignment parameters",
+    "input_files": {
+      "gantry": "random2_gantry.csv",
+      "optitrack": "random2_optitrack.csv",
+      "correction": "2025-04-09_correction.json"
+    }
   },
   "alignment_parameters": {
-    "time_offset": 0.0169733543543181,
+    "time_offset": 0.016924174646177858,
     "rotation": [
-      0.011641773224731367,
-      -0.0036020486325525347,
-      -1.6513943655600887
+      0.011641710353024415,
+      -0.0036021051019186068,
+      -1.6513953993528254
     ],
     "translation": [
-      2461.7693830493517,
-      2448.4606063893198,
-      -2446.801967452812
+      2461.7674210358405,
+      2448.4613334861997,
+      -2446.8018710140277
     ]
   },
   "results": {
-    "rms_error": 1.8858396939342332,
-    "input_samples_used": 18489
+    "mean_distance_error": 1.5808957411078006,
+    "mean_square_error": 3.5585786280596885,
+    "input_samples_used": 18491
   }
 }

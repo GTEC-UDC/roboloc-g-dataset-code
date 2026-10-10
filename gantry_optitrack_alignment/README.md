@@ -14,6 +14,8 @@ The scripts expect the extracted directories in `data/roboloc-g/`. If you used t
 
 `data.py` is a copy of the file with the same name in `calibration/src/` of the [linuxcnc_gantry_robot](https://github.com/GTEC-UDC/linuxcnc_gantry_robot) repository, which contains the calibration of the gantry (`run_calibration.py`) and its other scripts.
 
+`alignment.py` holds the functions shared by the scripts of this directory: `align_take` fits the alignment of a take, and `save_alignment_json` and `load_alignment` write and read the files of `alignment_results/`.
+
 ## Main scripts
 
 From `gantry_optitrack_alignment/`, run the scripts in this order to recalculate the results:

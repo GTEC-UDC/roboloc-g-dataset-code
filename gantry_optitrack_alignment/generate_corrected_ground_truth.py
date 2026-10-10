@@ -19,9 +19,9 @@ The script writes in GROUND_TRUTH_CORRECTED/ these files:
     {take}_ground_truth_corrected_optitrack.csv
 
 The OptiTrack-coordinate version needs an alignment fitted against the
-corrected platform. The alignment is estimated on the random2 take
-and saved in alignment_results/random2_alignment_corrected.json, in the
-same format as random2_alignment.json.
+corrected platform. The alignment is fitted on the random2 take, with
+the same function and configuration as run_alignment.py, and saved in
+alignment_results/random2_alignment_corrected.json.
 
 The correction was fitted on X in [300, 5000] mm, Y in [300, 4800] mm
 and Z in [-1050, -650] mm; all RoboLoc-G trajectories lie inside that
@@ -30,37 +30,26 @@ region, and the script does not extrapolate beyond it.
 
 import argparse
 import json
-import logging
 import sys
-from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from data import (
-    AlignmentTransform,
-    CorrectionModel,
-    fit_rigid_transform,
-    load_correction,
-    load_optitrack_data,
-    load_optitrack_metadata,
-)
-from scipy.optimize import minimize_scalar
+from alignment import AlignmentConfig, align_take, save_alignment_json
+from data import CorrectionModel, load_correction
 from scipy.spatial.transform import Rotation
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR.parent / "tools"))
 import roboloc_io as rio
 
-logger = logging.getLogger(__name__)
-
 CORRECTION_FILE = SCRIPT_DIR / "correction_params" / "2025-04-09_correction.json"
 OFFSETS_FILE = (
     SCRIPT_DIR / "relative_position_results" / "still_relative_positions.json"
 )
 ALIGNMENT_FILE = SCRIPT_DIR / "alignment_results" / "random2_alignment_corrected.json"
+ALIGNMENT_CONFIG_FILE = SCRIPT_DIR / "config.json"
 
 # Take used to fit the alignment of OptiTrack with the gantry
 ALIGNMENT_TAKE = "random2"
@@ -70,38 +59,13 @@ ALIGNMENT_TAKE = "random2"
 GANTRY_BODY = "Grua"
 MOBILE_ELEMENTS = ["UWB_tag", "FTM_tag", "Feet"]
 
-SKIP_INITIAL_S = 6.0  # s, first seconds of the take not used to fit the alignment
-DROPOUT_MM = 15.0  # mm, samples at this distance or more are tracking errors
-MAX_TIME_OFFSET_S = 0.05  # s, largest time offset of the search
-
 XYZ = ["X", "Y", "Z"]
 
 FloatArray = npt.NDArray[np.float64]
-BoolArray = npt.NDArray[np.bool_]
 
 # Limits of the calibrated region: for each axis (X, Y, Z), the lowest and the
 # highest position in mm
 Region = dict[str, list[float]]
-
-
-@dataclass
-class Alignment:
-    """Alignment of OptiTrack with the gantry.
-
-    A position in OptiTrack coordinates is transformed to gantry coordinates
-    with ``rotation @ position + translation``.
-    """
-
-    time_offset: float  # s, added to the OptiTrack times to reach the gantry ones
-    rotation: FloatArray  # 3x3 rotation matrix
-    translation: FloatArray  # mm, x, y, z
-    rms: float  # mm, RMS distance between OptiTrack and the gantry
-    num_samples: int  # samples used to fit the alignment
-
-
-def body_columns(body: str) -> list[str]:
-    """Names of the X, Y, Z columns of a body in the ground-truth files."""
-    return [f"{body}.{axis}" for axis in XYZ]
 
 
 def load_calibrated_region(path: Path = CORRECTION_FILE) -> Region:
@@ -160,109 +124,6 @@ def corrected_ground_truth(
     return ground_truth
 
 
-def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Alignment:
-    """Fit the alignment of OptiTrack with the gantry positions of ``ground_truth``.
-
-    The alignment is a rotation, a translation and a time offset. It is fitted
-    twice: first with all the samples, and then without the tracking errors of
-    OptiTrack (samples at DROPOUT_MM or more from the gantry). The first seconds
-    of the take are not used.
-
-    As in ``fit_alignment`` of data.py, the time offset is found with a numerical
-    minimization, and the rotation and the translation of each time offset are
-    computed with the Kabsch algorithm (``fit_rigid_transform``).
-    """
-    optitrack_file = (
-        rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{take}_optitrack.csv"
-    )
-    optitrack, _ = load_optitrack_data(optitrack_file, GANTRY_BODY)
-    metadata = load_optitrack_metadata(optitrack_file)
-
-    # Unix time of the OptiTrack samples, by the clock of OptiTrack
-    time = metadata["Capture Start Time"].timestamp() + optitrack["time"].to_numpy()
-    optitrack_xyz = optitrack[["RB.X", "RB.Y", "RB.Z"]].to_numpy()
-    gantry_cols = body_columns(GANTRY_BODY)
-
-    has_position = ~np.isnan(optitrack_xyz).any(axis=1)
-    usable = has_position & ((time - time[0]) >= SKIP_INITIAL_S)
-
-    def pair_positions(
-        time_offset: float, samples: BoolArray
-    ) -> tuple[FloatArray, FloatArray]:
-        """OptiTrack positions of ``samples`` and gantry positions at the same times."""
-        gantry_xyz, valid = rio.interpolate_ground_truth(
-            time + time_offset, ground_truth, gantry_cols
-        )
-        selected = samples & valid
-        return optitrack_xyz[selected], gantry_xyz[selected]
-
-    def mse(time_offset: float, samples: BoolArray) -> float:
-        """Error of the best rigid transformation for a given time offset."""
-        source, target = pair_positions(time_offset, samples)
-        rotation, translation = fit_rigid_transform(source, target)
-        error = source @ rotation.T + translation - target
-        return float(np.mean(np.sum(error**2, axis=1)))
-
-    def fit(samples: BoolArray) -> tuple[float, FloatArray, FloatArray]:
-        """Fit the time offset, the rotation and the translation with ``samples``."""
-        res = minimize_scalar(
-            lambda time_offset: mse(time_offset, samples),
-            bounds=(-MAX_TIME_OFFSET_S, MAX_TIME_OFFSET_S),
-            method="bounded",
-            options={"xatol": 1e-5},
-        )
-        if not res.success:
-            logger.warning("Minimization did not converge")
-        time_offset = res.x
-        source, target = pair_positions(time_offset, samples)
-        rotation, translation = fit_rigid_transform(source, target)
-        return time_offset, rotation, translation
-
-    # First fit
-    time_offset, rotation, translation = fit(usable)
-
-    # Second fit discarding tracking errors of OptiTrack
-    gantry_xyz, valid = rio.interpolate_ground_truth(
-        time + time_offset, ground_truth, gantry_cols
-    )
-
-    distance = np.linalg.norm(
-        optitrack_xyz @ rotation.T + translation - gantry_xyz, axis=1
-    )
-
-    without_tracking_errors = usable & valid & (distance < DROPOUT_MM)
-    time_offset, rotation, translation = fit(without_tracking_errors)
-
-    source, target = pair_positions(time_offset, without_tracking_errors)
-    error = source @ rotation.T + translation - target
-    rms = float(np.sqrt(np.mean(np.sum(error**2, axis=1))))
-
-    return Alignment(time_offset, rotation, translation, rms, len(source))
-
-
-def save_alignment(alignment: Alignment) -> None:
-    """Save the alignment in ALIGNMENT_FILE, in the format of random2_alignment.json."""
-    alignment_transform = AlignmentTransform(
-        time_offset=alignment.time_offset,
-        rotation=Rotation.from_matrix(alignment.rotation).as_euler("xyz").tolist(),
-        translation=alignment.translation.tolist(),
-    )
-    data = {
-        "metadata": {
-            "timestamp": datetime.now().isoformat(),  # noqa: DTZ005
-            "program": "generate_corrected_ground_truth.py",
-            "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform "
-            "positions of the random2 take",
-        },
-        "alignment_parameters": alignment_transform.model_dump(mode="json"),
-        "results": {
-            "rms_error": alignment.rms,
-            "input_samples_used": alignment.num_samples,
-        },
-    }
-    ALIGNMENT_FILE.write_text(json.dumps(data, indent=2))
-
-
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -278,18 +139,44 @@ def main() -> None:
     offsets = load_offsets()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 
-    # Alignment of OptiTrack with the corrected gantry positions
-    alignment = fit_alignment(
-        corrected_ground_truth(ALIGNMENT_TAKE, model, region, offsets)
+    # Align the OptiTrack data with the corrected gantry positions
+    gantry_file = rio.DATA_DIR / "GANTRY_MEASUREMENTS" / f"{ALIGNMENT_TAKE}_gantry.csv"
+    optitrack_file = (
+        rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{ALIGNMENT_TAKE}_optitrack.csv"
     )
-    save_alignment(alignment)
+
+    gantry_positions = pd.read_csv(gantry_file)[["x", "y", "z"]].to_numpy(dtype=float)
+    check_calibrated_region(gantry_positions, region, ALIGNMENT_TAKE)
+
+    config = AlignmentConfig.model_validate_json(ALIGNMENT_CONFIG_FILE.read_text())
+    config.alignment.minimize_options.display = False
+
+    alignment, mean_distance_error, mean_square_error, sample_count = align_take(
+        gantry_file, optitrack_file, config, correction=model
+    )
+
+    save_alignment_json(
+        alignment,
+        mean_distance_error,
+        mean_square_error,
+        sample_count,
+        ALIGNMENT_FILE,
+        gantry_file,
+        optitrack_file,
+        correction_filename=CORRECTION_FILE,
+        program="generate_corrected_ground_truth.py",
+    )
+
     print(
-        f"alignment on random2 (corrected): RMS {alignment.rms:.2f} mm "
-        f"over {alignment.num_samples} samples, "
+        f"alignment on {ALIGNMENT_TAKE} (corrected): "
+        f"RMS {np.sqrt(mean_square_error):.2f} mm over {sample_count} samples, "
         f"clock offset {1e3 * alignment.time_offset:.2f} ms -> {ALIGNMENT_FILE.name}"
     )
 
-    gantry_cols = body_columns(GANTRY_BODY)
+    rotation = Rotation.from_euler("xyz", alignment.rotation)
+    translation = np.asarray(alignment.translation)
+
+    gantry_cols = rio.body_columns(GANTRY_BODY)
     for take in args.takes:
         # Corrected ground truth in gantry coordinates
         in_gantry = corrected_ground_truth(take, model, region, offsets)
@@ -301,10 +188,10 @@ def main() -> None:
         in_optitrack = in_gantry.copy()
 
         for body in rio.BODIES:
-            cols = body_columns(body)
-            in_optitrack[cols] = (
-                in_gantry[cols].to_numpy() - alignment.translation
-            ) @ alignment.rotation
+            cols = rio.body_columns(body)
+            in_optitrack[cols] = rotation.apply(
+                in_gantry[cols].to_numpy() - translation, inverse=True
+            )
 
         in_optitrack.to_csv(
             args.output_dir / f"{take}_ground_truth_corrected_optitrack.csv",

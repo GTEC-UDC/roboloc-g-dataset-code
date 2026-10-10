@@ -20,6 +20,7 @@ import sys
 
 import numpy as np
 import pandas as pd
+from alignment import load_alignment
 from data import AlignmentTransform
 
 logger = logging.getLogger(__name__)
@@ -356,9 +357,9 @@ def calculate_position_statistics(
             "x_cv": float(abs(rel_x.std() / rel_x.mean())) if rel_x.mean() != 0 else 0,
             "y_cv": float(abs(rel_y.std() / rel_y.mean())) if rel_y.mean() != 0 else 0,
             "z_cv": float(abs(rel_z.std() / rel_z.mean())) if rel_z.mean() != 0 else 0,
-            "distance_cv": float(distance.std() / distance.mean())
-            if distance.mean() != 0
-            else 0,
+            "distance_cv": (
+                float(distance.std() / distance.mean()) if distance.mean() != 0 else 0
+            ),
         }
 
         # Quality assessment (thresholds in mm)
@@ -380,22 +381,6 @@ def calculate_position_statistics(
         stats[obj_name] = obj_stats
 
     return stats
-
-
-def load_alignment(json_file: str) -> AlignmentTransform:
-    """
-    Load the alignment from JSON file.
-
-    Args:
-        json_file: Path to the alignment JSON file
-
-    Returns:
-        Alignment of the OptiTrack positions with the gantry positions
-    """
-    with open(json_file, "r") as f:
-        alignment_data = json.load(f)
-
-    return AlignmentTransform.model_validate(alignment_data["alignment_parameters"])
 
 
 def transform_to_gantry_coordinates(
