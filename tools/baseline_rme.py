@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Baseline radio-map estimation on RoboLoc-G: received power per anchor.
 
 Task: predict the power that the mobile tag receives from each anchor at
@@ -22,71 +21,170 @@ Metric: RMSE and MAE (dB) over the test samples, pooled over anchors.
 import argparse
 import json
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import roboloc_io as rio  # noqa: E402
+import roboloc_io as rio
 
-TRAIN = ["random2"]
-TEST = ["circle", "random1", "zigzag1", "zigzag2", "zigzag3", "zigzag4"]
-K = 10
+FloatArray = npt.NDArray[np.float64]
+
+TRAIN_TAKES = ["random2"]
+TEST_TAKES = ["circle", "random1", "zigzag1", "zigzag2", "zigzag3", "zigzag4"]
+
+# Rigid body of the tag of each technology, and the column of its loader of
+# roboloc_io that holds the received power
+TAG_BODY = {"uwb": "UWB_tag", "ftm": "FTM_tag"}
+POWER_COLUMN = {"uwb": "rss", "ftm": "rssi"}
+
+NUM_NEIGHBORS = 10  # training samples averaged by the k-NN predictor
 
 
-def samples(take, tech, gt_version):
-    if tech == "uwb":
-        df = rio.load_uwb(take).rename(columns={"rss": "p"})
-        body = "UWB_tag"
+def load_samples(take: str, technology: str, gt_version: str) -> pd.DataFrame:
+    """Load the power samples of a take with the ground truth at their times.
+
+    Args:
+        take (str): Name of the take.
+        technology (str): "uwb" or "ftm".
+        gt_version (str): Version of the ground truth, "released" or "corrected".
+
+    Returns:
+        pd.DataFrame: One row per sample with a power value and valid ground
+            truth, with the columns of the loader of roboloc_io and these ones:
+            - power: received power, dBm
+            - x, y: ground-truth position of the tag, mm
+            - distance_m: distance from that position to the anchor, m
+    """
+    if technology == "uwb":
+        samples = rio.load_uwb(take)
     else:
-        df = rio.load_ftm(take).rename(columns={"rssi": "p"})
-        body = "FTM_tag"
-    gt = rio.load_ground_truth(take, gt_version)
-    pos, valid = rio.interpolate_ground_truth(df["time"].to_numpy(), gt, [f"{body}.{a}" for a in "XYZ"])
-    df["x"], df["y"], df["z"] = pos[:, 0], pos[:, 1], pos[:, 2]
-    df["d"] = rio.reference_range(pos, list(df["anchor"]))
-    return df[valid & df["p"].notna()]
+        samples = rio.load_ftm(take)
+    samples = samples.rename(columns={POWER_COLUMN[technology]: "power"})
+
+    ground_truth = rio.load_ground_truth(take, gt_version)
+    tag_position_mm, valid = rio.interpolate_ground_truth(
+        samples["time"].to_numpy(),
+        ground_truth,
+        rio.body_columns(TAG_BODY[technology]),
+    )
+
+    samples["x"] = tag_position_mm[:, 0]
+    samples["y"] = tag_position_mm[:, 1]
+    samples["distance_m"] = rio.reference_range(
+        tag_position_mm, list(samples["anchor"])
+    )
+    return samples[valid & samples["power"].notna()]
 
 
-def run(gt_version):
-    out = {}
-    for tech in ["uwb", "ftm"]:
-        tr = pd.concat([samples(k, tech, gt_version) for k in TRAIN])
-        te = pd.concat([samples(k, tech, gt_version) for k in TEST])
-        err = {"mean": [], "log-distance": [], "k-NN": []}
-        for a, ta in te.groupby("anchor"):
-            ra = tr[tr["anchor"] == a]
-            err["mean"].append(ta["p"] - ra["p"].mean())
-            X = np.column_stack([np.ones(len(ra)), -10 * np.log10(ra["d"])])
-            coef = np.linalg.lstsq(X, ra["p"], rcond=None)[0]
-            err["log-distance"].append(ta["p"] - (coef[0] - 10 * coef[1] * np.log10(ta["d"])))
-            tree = cKDTree(ra[["x", "y"]].to_numpy())
-            _, idx = tree.query(ta[["x", "y"]].to_numpy(), k=K)
-            err["k-NN"].append(ta["p"] - ra["p"].to_numpy()[idx].mean(axis=1))
-        out[tech] = {"n_train": int(len(tr)), "n_test": int(len(te)),
-                     "test_std_dB": float(te.groupby("anchor")["p"].std().mean())}
-        for m, e in err.items():
-            e = np.concatenate([np.asarray(x) for x in e])
-            out[tech][m] = {"rmse_dB": float(np.sqrt(np.mean(e**2))), "mae_dB": float(np.mean(np.abs(e)))}
-    return out
+def predict_mean(train: pd.DataFrame, test: pd.DataFrame) -> FloatArray:
+    """Predict the mean power of the training samples."""
+    return np.full(len(test), train["power"].mean())
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--gt", choices=["released", "corrected"], default="released")
-    ap.add_argument("--json", type=Path)
-    args = ap.parse_args()
-    res = run(args.gt)
-    print(f"ground truth: {args.gt}; train {TRAIN}, test {TEST}")
-    for tech, r in res.items():
-        print(f"\n{tech.upper()} ({r['n_train']} training, {r['n_test']} test samples; "
-              f"mean per-anchor std of the test power {r['test_std_dB']:.2f} dB)")
-        for m in ["mean", "log-distance", "k-NN"]:
-            print(f"  {m:13s} RMSE {r[m]['rmse_dB']:5.2f} dB   MAE {r[m]['mae_dB']:5.2f} dB")
+def predict_log_distance(train: pd.DataFrame, test: pd.DataFrame) -> FloatArray:
+    """Predict the power with the log-distance model P = P0 - 10 n log10(d).
+
+    P0 and n are fitted to the training samples by least squares.
+    """
+    design = np.column_stack([np.ones(len(train)), -10 * np.log10(train["distance_m"])])
+    reference_power, exponent = np.linalg.lstsq(design, train["power"], rcond=None)[0]
+    prediction = reference_power - 10 * exponent * np.log10(test["distance_m"])
+    return prediction
+
+
+def predict_knn(train: pd.DataFrame, test: pd.DataFrame) -> FloatArray:
+    """Predict the mean power of the nearest training samples in (x, y)."""
+    tree = cKDTree(train[["x", "y"]].to_numpy())
+    _, neighbors = tree.query(test[["x", "y"]].to_numpy(), k=NUM_NEIGHBORS)
+    return train["power"].to_numpy()[neighbors].mean(axis=1)
+
+
+# Each predictor takes the training and the test samples of one anchor and
+# returns the predicted power of the test samples
+Predictor = Callable[[pd.DataFrame, pd.DataFrame], FloatArray]
+PREDICTORS: dict[str, Predictor] = {
+    "mean": predict_mean,
+    "log-distance": predict_log_distance,
+    "k-NN": predict_knn,
+}
+
+
+def run(gt_version: str) -> dict[str, Any]:
+    """Evaluate the predictors of each technology on the test takes.
+
+    Args:
+        gt_version (str): Version of the ground truth, "released" or "corrected".
+
+    Returns:
+        dict[str, Any]: For each technology, the number of training and test
+            samples, the mean over the anchors of the standard deviation of the
+            test power, and the RMSE and MAE of each predictor, in dB.
+    """
+    results: dict[str, Any] = {}
+
+    for technology in ["uwb", "ftm"]:
+        train = pd.concat(
+            [load_samples(take, technology, gt_version) for take in TRAIN_TAKES]
+        )
+        test = pd.concat(
+            [load_samples(take, technology, gt_version) for take in TEST_TAKES]
+        )
+
+        # Prediction errors of each predictor, one array per anchor
+        errors: dict[str, list[FloatArray]] = {name: [] for name in PREDICTORS}
+        for anchor, anchor_test in test.groupby("anchor"):
+            anchor_train = train[train["anchor"] == anchor]
+            for name, predict in PREDICTORS.items():
+                prediction = predict(anchor_train, anchor_test)
+                errors[name].append(anchor_test["power"].to_numpy() - prediction)
+
+        results[technology] = {
+            "n_train": len(train),
+            "n_test": len(test),
+            "test_std_dB": float(test.groupby("anchor")["power"].std().mean()),
+        }
+        for name, anchor_errors in errors.items():
+            error = np.concatenate(anchor_errors)
+            results[technology][name] = {
+                "rmse_dB": float(np.sqrt(np.mean(error**2))),
+                "mae_dB": float(np.mean(np.abs(error))),
+            }
+
+    return results
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--gt", choices=["released", "corrected"], default="released")
+    parser.add_argument("--json", type=Path)
+    args = parser.parse_args()
+
+    results = run(args.gt)
+
+    print(f"ground truth: {args.gt}; train {TRAIN_TAKES}, test {TEST_TAKES}")
+    for technology, result in results.items():
+        print(
+            f"\n{technology.upper()} ({result['n_train']} training, "
+            f"{result['n_test']} test samples; "
+            f"mean per-anchor std of the test power {result['test_std_dB']:.2f} dB)"
+        )
+        for name in PREDICTORS:
+            metrics = result[name]
+            print(
+                f"  {name:13s} RMSE {metrics['rmse_dB']:5.2f} dB   "
+                f"MAE {metrics['mae_dB']:5.2f} dB"
+            )
+
     if args.json:
-        args.json.write_text(json.dumps(res, indent=2))
+        args.json.write_text(json.dumps(results, indent=2))
 
 
 if __name__ == "__main__":

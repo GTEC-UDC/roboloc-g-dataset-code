@@ -26,16 +26,31 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
+
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool_]
 
 TOOLS_DIR = Path(__file__).resolve().parent
 REPO_DIR = TOOLS_DIR.parent
-DATA_DIR = Path(
-    os.environ.get("ROBOLOC_G_DATA_DIR", REPO_DIR / "data" / "roboloc-g")
-).expanduser().resolve()
+DATA_DIR = (
+    Path(os.environ.get("ROBOLOC_G_DATA_DIR", REPO_DIR / "data" / "roboloc-g"))
+    .expanduser()
+    .resolve()
+)
 ALIGNMENT_DIR = REPO_DIR / "gantry_optitrack_alignment" / "alignment_results"
 
-TAKES = ["circle", "random1", "random2", "zigzag1", "zigzag2", "zigzag3", "zigzag4", "still"]
+TAKES = [
+    "circle",
+    "random1",
+    "random2",
+    "zigzag1",
+    "zigzag2",
+    "zigzag3",
+    "zigzag4",
+    "still",
+]
 DYNAMIC_TAKES = TAKES[:-1]
 BODIES = ["Grua", "UWB_tag", "FTM_tag", "Feet"]
 
@@ -78,9 +93,9 @@ def ftm_anchor_name(mac: str) -> str:
     station MAC of the name plus one in the last byte (e.g. ...:87:c7 is
     FTM_87C6).
     """
-    b = mac.lower().split(":")
-    last = (int(b[-1], 16) - 1) % 256
-    return f"FTM_{b[-2].upper()}{last:02X}"
+    mac_bytes = mac.lower().split(":")
+    station_last_byte = (int(mac_bytes[-1], 16) - 1) % 256
+    return f"FTM_{mac_bytes[-2].upper()}{station_last_byte:02X}"
 
 
 # ---------------------------------------------------------------------------
@@ -88,56 +103,108 @@ def ftm_anchor_name(mac: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def load_ground_truth(take: str, version: str = "released", frame: str = "gantry") -> pd.DataFrame:
-    """Ground truth of a take.
+def body_columns(body: str) -> list[str]:
+    """Names of the X, Y, Z columns of a body in the ground-truth files."""
+    return [f"{body}.{axis}" for axis in "XYZ"]
 
-    version: "released" (GROUND_TRUTH/, commanded gantry positions as logged) or
-    "corrected" (GROUND_TRUTH_CORRECTED/, offline estimate of the position
-    reached, see gantry_optitrack_alignment/generate_corrected_ground_truth.py).
-    frame: "gantry" or "optitrack".
+
+def load_ground_truth(
+    take: str, version: str = "released", frame: str = "gantry"
+) -> pd.DataFrame:
+    """Load the ground truth of a take.
+
+    Args:
+        take (str): Name of the take.
+        version (str): "released" (GROUND_TRUTH/, commanded gantry positions as
+            logged) or "corrected" (GROUND_TRUTH_CORRECTED/, offline estimate of
+            the position reached, see
+            gantry_optitrack_alignment/generate_corrected_ground_truth.py).
+        frame (str): Coordinate system of the positions, "gantry" or "optitrack".
+
+    Returns:
+        pd.DataFrame: Time in Unix seconds and the X, Y, Z position of each
+            body in mm.
     """
     if version == "released":
         path = DATA_DIR / "GROUND_TRUTH" / f"{take}_ground_truth_{frame}.csv"
     elif version == "corrected":
-        path = DATA_DIR / "GROUND_TRUTH_CORRECTED" / f"{take}_ground_truth_corrected_{frame}.csv"
+        path = (
+            DATA_DIR
+            / "GROUND_TRUTH_CORRECTED"
+            / f"{take}_ground_truth_corrected_{frame}.csv"
+        )
     else:
         raise ValueError(f"unknown ground-truth version: {version}")
     return pd.read_csv(path)
 
 
 def interpolate_ground_truth(
-    t: np.ndarray,
-    gt: pd.DataFrame,
+    time: npt.ArrayLike,
+    ground_truth: pd.DataFrame,
     columns: list[str],
     max_gap: float = MAX_GT_GAP_S,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Linear interpolation of ground-truth columns at times t (Unix seconds).
+) -> tuple[FloatArray, BoolArray]:
+    """Interpolate linearly columns of the ground truth at the given times.
 
-    Returns (values, valid). A sample is invalid if it falls outside the
-    ground-truth record or between two ground-truth samples more than
-    ``max_gap`` seconds apart whose positions differ (a longer interval with
-    the platform at rest, as in the static take, is kept).
+    A sample is not valid if it falls outside the ground-truth record, or
+    between two ground-truth samples more than ``max_gap`` seconds apart whose
+    positions differ. A longer interval with the platform at rest, as in the
+    static take, is kept.
+
+    Args:
+        time (ArrayLike): Times in Unix seconds, shape (N,).
+        ground_truth (pd.DataFrame): Ground truth of the take.
+        columns (list[str]): Columns of the ground truth to interpolate.
+        max_gap (float): Largest interval between ground-truth samples that is
+            interpolated across, in seconds.
+
+    Returns:
+        tuple[FloatArray, BoolArray]: A tuple containing:
+            - Interpolated values, shape (N, len(columns))
+            - Mask of the valid samples, shape (N,)
     """
-    t = np.asarray(t, dtype=float)
-    tg = gt["time"].to_numpy()
-    g = gt[columns].to_numpy(dtype=float)
+    time = np.asarray(time, dtype=float)
+    gt_time = ground_truth["time"].to_numpy()
+    gt_values = ground_truth[columns].to_numpy(dtype=float)
+
     values = np.column_stack(
-        [np.interp(t, tg, g[:, k], left=np.nan, right=np.nan) for k in range(len(columns))]
+        [
+            np.interp(time, gt_time, gt_values[:, i], left=np.nan, right=np.nan)
+            for i in range(len(columns))
+        ]
     )
-    i = np.clip(np.searchsorted(tg, t, side="right"), 1, len(tg) - 1)
-    gap = tg[i] - tg[i - 1]
-    still = np.all(g[i] == g[i - 1], axis=1)
-    valid = (t >= tg[0]) & (t <= tg[-1]) & ((gap <= max_gap) | still) & ~np.isnan(values).any(axis=1)
+
+    # Each time falls between the ground-truth samples next_sample - 1 and
+    # next_sample
+    next_sample = np.clip(
+        np.searchsorted(gt_time, time, side="right"), 1, len(gt_time) - 1
+    )
+    interval = gt_time[next_sample] - gt_time[next_sample - 1]
+    at_rest = np.all(gt_values[next_sample] == gt_values[next_sample - 1], axis=1)
+
+    in_record = (time >= gt_time[0]) & (time <= gt_time[-1])
+    has_value = ~np.isnan(values).any(axis=1)
+    valid = in_record & ((interval <= max_gap) | at_rest) & has_value
     return values, valid
 
 
-def reference_range(positions_mm: np.ndarray, anchor: str | list[str]) -> np.ndarray:
-    """Euclidean distance in metres from positions (N x 3, mm) to anchors."""
+def reference_range(positions_mm: npt.ArrayLike, anchor: str | list[str]) -> FloatArray:
+    """Distance from positions to anchors.
+
+    Args:
+        positions_mm (ArrayLike): Positions in gantry coordinates, in mm, shape
+            (N, 3).
+        anchor (str | list[str]): Name of one anchor for all the positions, or
+            the name of the anchor of each position.
+
+    Returns:
+        FloatArray: Distances in metres, shape (N,).
+    """
     if isinstance(anchor, str):
-        a = np.array(ANCHORS_MM[anchor])
+        anchor_mm = np.array(ANCHORS_MM[anchor])
     else:
-        a = np.array([ANCHORS_MM[x] for x in anchor])
-    return np.linalg.norm(np.asarray(positions_mm) - a, axis=1) / 1000.0
+        anchor_mm = np.array([ANCHORS_MM[name] for name in anchor])
+    return np.linalg.norm(np.asarray(positions_mm) - anchor_mm, axis=1) / 1000.0
 
 
 # ---------------------------------------------------------------------------
@@ -145,17 +212,23 @@ def reference_range(positions_mm: np.ndarray, anchor: str | list[str]) -> np.nda
 # ---------------------------------------------------------------------------
 
 
-def _sensor_csv(take: str, *parts: str) -> Path:
-    return DATA_DIR / "SENSORS_MEASUREMENTS_CSV" / parts[0] / take / parts[1]
+def sensor_csv_path(take: str, sensor: str, filename: str) -> Path:
+    """Path of a CSV file of a sensor in a take."""
+    return DATA_DIR / "SENSORS_MEASUREMENTS_CSV" / sensor / take / filename
 
 
 def load_uwb(take: str) -> pd.DataFrame:
-    """UWB ranges: time (s), anchor, range_m (the CSV stores millimetres), rss."""
-    df = pd.read_csv(_sensor_csv(take, "UWB_FTM_IMU", "gtec-uwb-ranging-pozyx.csv"))
+    """Load the UWB ranges of a take.
+
+    Returns:
+        pd.DataFrame: One row per range, with the columns time (s), anchor,
+            range_m (the CSV stores millimetres), rss and seq.
+    """
+    df = pd.read_csv(sensor_csv_path(take, "UWB_FTM_IMU", "gtec-uwb-ranging-pozyx.csv"))
     return pd.DataFrame(
         {
             "time": df["timestamp"].to_numpy() / 1e9,
-            "anchor": [uwb_anchor_name(a) for a in df["anchor_id"]],
+            "anchor": [uwb_anchor_name(anchor_id) for anchor_id in df["anchor_id"]],
             "range_m": df["range"].to_numpy() / 1000.0,
             "rss": df["rss"].to_numpy(),
             "seq": df["seq"].to_numpy(),
@@ -164,32 +237,47 @@ def load_uwb(take: str) -> pd.DataFrame:
 
 
 def load_ftm(take: str) -> pd.DataFrame:
-    """Wi-Fi FTM: one row per ranging exchange (the CSV has one row per frame).
+    """Load the Wi-Fi FTM ranging exchanges of a take.
 
-    Columns: time (s), anchor, dist_m (firmware estimate), rssi (mean over the
-    frames of the exchange, dBm), num_frames.
+    The CSV has one row per frame of each exchange.
+
+    Returns:
+        pd.DataFrame: One row per exchange, with the columns time (s), anchor,
+            dist_m (firmware estimate), rssi (mean over the frames of the
+            exchange, dBm) and num_frames.
     """
-    df = pd.read_csv(_sensor_csv(take, "UWB_FTM_IMU", "gtec-ftm.csv"))
-    g = df.groupby(["timestamp", "anchor_id"], sort=True)
-    out = g.agg(dist_m=("dist_est", "first"), rssi=("frames.rssi", "mean"),
-                num_frames=("num_frames", "first")).reset_index()
-    out.insert(0, "time", out.pop("timestamp").to_numpy() / 1e9)
-    out["anchor"] = [ftm_anchor_name(m) for m in out.pop("anchor_id")]
-    return out[["time", "anchor", "dist_m", "rssi", "num_frames"]]
+    frames = pd.read_csv(sensor_csv_path(take, "UWB_FTM_IMU", "gtec-ftm.csv"))
+    exchanges = (
+        frames.groupby(["timestamp", "anchor_id"], sort=True)
+        .agg(
+            dist_m=("dist_est", "first"),
+            rssi=("frames.rssi", "mean"),
+            num_frames=("num_frames", "first"),
+        )
+        .reset_index()
+    )
+    exchanges.insert(0, "time", exchanges.pop("timestamp").to_numpy() / 1e9)
+    exchanges["anchor"] = [ftm_anchor_name(mac) for mac in exchanges.pop("anchor_id")]
+    return exchanges[["time", "anchor", "dist_m", "rssi", "num_frames"]]
 
 
 def load_imu(take: str) -> pd.DataFrame:
-    df = pd.read_csv(_sensor_csv(take, "UWB_FTM_IMU", "gtec-uwb-imu-pozyx_0.csv"))
+    """Load the IMU samples of a take, with the time in seconds first."""
+    df = pd.read_csv(sensor_csv_path(take, "UWB_FTM_IMU", "gtec-uwb-imu-pozyx_0.csv"))
     df.insert(0, "time", df.pop("timestamp").to_numpy() / 1e9)
     return df
 
 
 def load_radar(take: str, sensor: str, kind: str = "radar_scan") -> pd.DataFrame:
-    """Radar returns ("radar_scan", all units) or points ("cloud", ISK units).
+    """Load the data of a radar in a take, with the time in seconds first.
 
-    sensor: "AOP", "ISK0" or "ISK1".
+    Args:
+        take (str): Name of the take.
+        sensor (str): "AOP", "ISK0" or "ISK1".
+        kind (str): "radar_scan" (returns, all the sensors) or "cloud" (points,
+            ISK sensors).
     """
-    df = pd.read_csv(_sensor_csv(take, sensor, f"{kind}.csv"))
+    df = pd.read_csv(sensor_csv_path(take, sensor, f"{kind}.csv"))
     df.insert(0, "time", df.pop("timestamp").to_numpy() / 1e9)
     return df
 
@@ -200,7 +288,13 @@ def load_radar(take: str, sensor: str, kind: str = "radar_scan") -> pd.DataFrame
 
 
 def optitrack_time_shift(take: str, per_take: bool = False) -> float:
-    """Offset (s) to add to OptiTrack times to reach the ground-truth time base."""
+    """Offset in seconds to add to OptiTrack times to reach the ground-truth time base.
+
+    Args:
+        take (str): Name of the take.
+        per_take (bool): Use the offset estimated on the take, instead of the
+            one documented with the dataset.
+    """
     if not per_take:
         return OPTITRACK_TIME_SHIFT_S
     with open(ALIGNMENT_DIR / f"{take}_alignment.json") as f:
@@ -212,21 +306,42 @@ def optitrack_start_time(path: Path) -> float:
 
     Motive writes a 12-hour clock without AM/PM; the take name carries it.
     """
-    items = path.open().readline().strip().split(",")
-    meta = dict(zip(items[::2], items[1::2]))
-    ampm = "PM" if meta["Take Name"].strip().endswith("PM") else "AM"
-    start = datetime.strptime(f"{meta['Capture Start Time'].strip()} {ampm}", "%Y-%m-%d %I.%M.%S.%f %p")
+    with open(path) as f:
+        items = f.readline().strip().split(",")
+    metadata = dict(zip(items[::2], items[1::2]))
+    am_pm = "PM" if metadata["Take Name"].strip().endswith("PM") else "AM"
+    start = datetime.strptime(  # noqa: DTZ007
+        f"{metadata['Capture Start Time'].strip()} {am_pm}", "%Y-%m-%d %I.%M.%S.%f %p"
+    )
     return start.replace(tzinfo=OPTITRACK_TZ).timestamp()
 
 
-def load_optitrack(take: str, body: str = "Grua", per_take_shift: bool = False) -> pd.DataFrame:
-    """Position of one rigid body (OptiTrack coordinates, mm) on the GT time base."""
+def load_optitrack(
+    take: str, body: str = "Grua", per_take_shift: bool = False
+) -> pd.DataFrame:
+    """Load the OptiTrack track of one rigid body, on the ground-truth time base.
+
+    Args:
+        take (str): Name of the take.
+        body (str): Name of the rigid body.
+        per_take_shift (bool): Use the clock offset estimated on the take,
+            instead of the one documented with the dataset.
+
+    Returns:
+        pd.DataFrame: One row per frame, with the columns time (Unix seconds),
+            X, Y, Z (position in OptiTrack coordinates, mm) and qX, qY, qZ, qW
+            (orientation quaternion).
+    """
     path = DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{take}_optitrack.csv"
     df = pd.read_csv(path, header=[1, 2, 4, 5])
-    t = df.iloc[:, 1].to_numpy(dtype=float)
-    out = pd.DataFrame({"time": optitrack_start_time(path) + t + optitrack_time_shift(take, per_take_shift)})
-    for a in "XYZ":
-        out[a] = df[("Rigid Body", body, "Position", a)].to_numpy()
-    for a in "XYZW":
-        out[f"q{a}"] = df[("Rigid Body", body, "Rotation", a)].to_numpy()
-    return out
+    capture_time = df.iloc[:, 1].to_numpy(dtype=float)
+    time_shift = optitrack_time_shift(take, per_take_shift)
+
+    track = pd.DataFrame(
+        {"time": optitrack_start_time(path) + capture_time + time_shift}
+    )
+    for axis in "XYZ":
+        track[axis] = df[("Rigid Body", body, "Position", axis)].to_numpy()
+    for axis in "XYZW":
+        track[f"q{axis}"] = df[("Rigid Body", body, "Rotation", axis)].to_numpy()
+    return track
