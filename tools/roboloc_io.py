@@ -9,7 +9,7 @@ and bring every stream to the time base of the ground truth:
   ``timestamp`` column, already on the NTP time base of the ground truth.
 * OptiTrack CSVs (OPTITRACK_MEASUREMENTS_CSV/): seconds from the capture start
   written in the file header, in the local time of the OptiTrack PC
-  (Europe/Madrid), plus a constant offset of the OptiTrack clock (+16.1 ms in
+  (Europe/Madrid), plus a constant offset of the OptiTrack clock (+17.6 ms in
   the reference take random2; the per-take estimates are in
   gantry_optitrack_alignment/alignment_results/).
 
@@ -40,7 +40,7 @@ DYNAMIC_TAKES = TAKES[:-1]
 BODIES = ["Grua", "UWB_tag", "FTM_tag", "Feet"]
 
 # Offset of the OptiTrack clock documented with the dataset (random2 take), s
-OPTITRACK_TIME_SHIFT_S = 0.016095560714324022
+OPTITRACK_TIME_SHIFT_S = 0.017593516824074437
 OPTITRACK_TZ = ZoneInfo("Europe/Madrid")
 
 # Largest interval between ground-truth samples over which interpolation is
@@ -204,7 +204,7 @@ def optitrack_time_shift(take: str, per_take: bool = False) -> float:
     if not per_take:
         return OPTITRACK_TIME_SHIFT_S
     with open(ALIGNMENT_DIR / f"{take}_alignment.json") as f:
-        return json.load(f)["alignment_parameters"]["time_shift"]["t_shift_seconds"]
+        return json.load(f)["alignment_parameters"]["time_offset"]
 
 
 def optitrack_start_time(path: Path) -> float:

@@ -39,7 +39,12 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from data import CorrectionModel, load_correction_params
+from data import (
+    AlignmentTransform,
+    CorrectionModel,
+    fit_rigid_transform,
+    load_correction,
+)
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
 
@@ -153,26 +158,6 @@ def corrected_ground_truth(
     return ground_truth
 
 
-def fit_rigid_transform(
-    source: FloatArray, target: FloatArray
-) -> tuple[FloatArray, FloatArray]:
-    """Find the rotation and the translation that best move ``source`` to ``target``.
-
-    Both arrays have one x, y, z row per point. The result minimizes the squared
-    distance between ``source @ rotation.T + translation`` and ``target``
-    (Kabsch algorithm).
-    """
-    source_center = source.mean(axis=0)
-    target_center = target.mean(axis=0)
-
-    best_rotation, _ = Rotation.align_vectors(
-        target - target_center, source - source_center
-    )
-
-    rotation = best_rotation.as_matrix()
-    return rotation, target_center - rotation @ source_center
-
-
 def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Alignment:
     """Fit the alignment of OptiTrack with the gantry positions of ``ground_truth``.
 
@@ -181,10 +166,9 @@ def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Ali
     OptiTrack (samples at DROPOUT_MM or more from the gantry). The first seconds
     of the take are not used.
 
-    This is the same alignment that ``get_processed_data`` of data.py fits. There,
-    all the parameters are found with a numerical minimization. Here, only the
-    time offset is found that way, and the rotation and the translation of each
-    time offset are computed with the Kabsch algorithm.
+    As in ``fit_alignment`` of data.py, the time offset is found with a numerical
+    minimization, and the rotation and the translation of each time offset are
+    computed with the Kabsch algorithm (``fit_rigid_transform``).
     """
     optitrack = rio.load_optitrack(take, GANTRY_BODY)
     time = optitrack["time"].to_numpy()
@@ -248,57 +232,23 @@ def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Ali
     return Alignment(time_offset, rotation, translation, rms, len(source))
 
 
-def to_release_convention(
-    rotation: FloatArray, translation: FloatArray
-) -> tuple[FloatArray, tuple[float, float, float]]:
-    """Convert an alignment to the parameters used in random2_alignment.json.
-
-    The alignment of this script is x_G = R x_O + t. The released files use
-    x_G = Rz(rz) Ry'(ry) Rx(rx) (x_O + shift), where Ry' is the rotation of
-    coordinates_utils.coord_rotate about y, which equals the usual right-handed
-    rotation by -ry.
-
-    Returns the shift (x, y, z) in mm and the angles (rx, ry, rz) in radians.
-    """
-    angle_z, angle_y, angle_x = Rotation.from_matrix(rotation).as_euler("ZYX")
-    return rotation.T @ translation, (angle_x, -angle_y, angle_z)
-
-
 def save_alignment(alignment: Alignment) -> None:
     """Save the alignment in ALIGNMENT_FILE, in the format of random2_alignment.json."""
-    shift, (rx, ry, rz) = to_release_convention(
-        alignment.rotation, alignment.translation
+    alignment_transform = AlignmentTransform(
+        time_offset=rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset,
+        rotation=Rotation.from_matrix(alignment.rotation).as_euler("xyz").tolist(),
+        translation=alignment.translation.tolist(),
     )
-    time_shift = rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset
     data = {
         "metadata": {
             "timestamp": datetime.now().isoformat(),  # noqa: DTZ005
             "program": "generate_corrected_ground_truth.py",
             "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform "
-            "positions of the random2 take (same convention as random2_alignment.json)",
+            "positions of the random2 take",
         },
-        "alignment_parameters": {
-            "translation": {
-                "x_shift_mm": float(shift[0]),
-                "y_shift_mm": float(shift[1]),
-                "z_shift_mm": float(shift[2]),
-            },
-            "rotation": {
-                "x_rotation_rad": float(rx),
-                "y_rotation_rad": float(ry),
-                "z_rotation_rad": float(rz),
-                "x_rotation_deg": float(np.degrees(rx)),
-                "y_rotation_deg": float(np.degrees(ry)),
-                "z_rotation_deg": float(np.degrees(rz)),
-            },
-            "time_shift": {"t_shift_seconds": float(time_shift)},
-            "matrix_optitrack_to_gantry": {
-                "R": alignment.rotation.tolist(),
-                "t_mm": alignment.translation.tolist(),
-            },
-        },
+        "alignment_parameters": alignment_transform.model_dump(mode="json"),
         "results": {
-            "rms_error_mm": alignment.rms,
+            "rms_error": alignment.rms,
             "input_samples_used": alignment.num_samples,
         },
     }
@@ -315,7 +265,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    model = load_correction_params(CORRECTION_FILE)
+    model = load_correction(CORRECTION_FILE)
     region = load_calibrated_region()
     offsets = load_offsets()
     args.output_dir.mkdir(parents=True, exist_ok=True)

@@ -6,22 +6,16 @@ from pathlib import Path
 from typing import Any, Literal, cast
 
 import numpy as np
+import numpy.typing as npt
 import pandas as pd
 import scipy as scp
-from coordinates_utils import (
-    TransformRotate,
-    TransformShiftT,
-    TransformShiftXYZ,
-    coord_mean_distance,
-    coord_mse,
-    coord_transform,
-)
+import scipy.spatial.transform as scp_tr
 from pydantic import BaseModel, Field, PositiveInt
 
 logger = logging.getLogger(__name__)
 
-# Center about which the rotations of the alignment are applied
-ROTATION_CENTER = (0.0, 0.0, 1500.0)
+FloatArray = npt.NDArray[np.float64]
+BoolArray = npt.NDArray[np.bool]
 
 
 def load_gantry_data(filename: str | Path) -> pd.DataFrame:
@@ -209,27 +203,26 @@ DEFAULT_DEGREE: Degree = (2, 2, 1)
 
 
 class CorrectionModel(ABC):
-    """A model that corrects gantry positions.
-
-    The model in use is ``CorrectionParams``. Other models can derive from this
-    class to take its place where only the corrected positions are needed, as when
-    comparing alternatives to it.
-    """
+    """A model that corrects gantry positions."""
 
     @abstractmethod
-    def apply(self, pos: np.ndarray) -> np.ndarray:
+    def apply(self, pos: FloatArray) -> FloatArray:
         """Apply the model to an (N, 3) array of positions, or to a single one."""
 
 
-class CorrectionParams(BaseModel, CorrectionModel):
-    # Parameters of the correction model
-    #
-    #   pos_corrected = c + A[0] @ pos + A[1] @ pos**2 + ... + A[n-1] @ pos**n
-    #
-    # where pos is a position (x, y, z), pos**k is its elementwise power, c is a
-    # constant offset, and A holds one 3x3 matrix per power. The degree n of the
-    # model is the number of matrices. A power of a coordinate that the model does
-    # not use has a zero column in its matrix.
+class PolynomialCorrection(BaseModel, CorrectionModel):
+    """Polynomial correction model of the gantry positions.
+
+    The corrected position is
+
+        pos_corrected = c + A[0] @ pos + A[1] @ pos**2 + ... + A[n-1] @ pos**n
+
+    where pos is a position (x, y, z), pos**k is its elementwise power, c is a
+    constant offset, and A holds one 3x3 matrix per power. The degree n of the
+    model is the number of matrices. A power of a coordinate that the model does
+    not use has a zero column in its matrix.
+    """
+
     c: Vector3
     A: list[Matrix3] = Field(min_length=1)
 
@@ -237,7 +230,7 @@ class CorrectionParams(BaseModel, CorrectionModel):
     def degree(self) -> int:
         return len(self.A)
 
-    def apply(self, pos: np.ndarray) -> np.ndarray:
+    def apply(self, pos: FloatArray) -> FloatArray:
         out = np.zeros_like(pos, dtype=float) + np.array(self.c)
         power = np.ones_like(pos, dtype=float)
         for matrix in self.A:
@@ -246,51 +239,20 @@ class CorrectionParams(BaseModel, CorrectionModel):
         return out
 
 
-def coord_align(
-    x,
-    df: pd.DataFrame,
-    rotation_center: tuple[float, float, float] = ROTATION_CENTER,
-    time_col: str = "time",
-    x_cols: list[str] | None = None,
-    y_cols: list[str] | None = None,
-    z_cols: list[str] | None = None,
-) -> pd.DataFrame:
-    """Bring OptiTrack coordinates into the gantry frame.
-
-    The alignment shifts the time base, rotates about ``rotation_center`` and
-    translates, with ``x`` holding (dt, rx, ry, rz, tx, ty, tz). It acts on the
-    columns x/y/z unless ``x_cols``, ``y_cols`` and ``z_cols`` name others, as
-    needed when the frame carries several sets of coordinates.
-    """
-    x_cols = ["x"] if x_cols is None else x_cols
-    y_cols = ["y"] if y_cols is None else y_cols
-    z_cols = ["z"] if z_cols is None else z_cols
-
-    return coord_transform(
-        df,
-        [
-            TransformShiftT(x[0], time_col, x_cols, y_cols, z_cols),
-            TransformRotate("x", x[1], rotation_center, x_cols, y_cols, z_cols),
-            TransformRotate("y", x[2], rotation_center, x_cols, y_cols, z_cols),
-            TransformRotate("z", x[3], rotation_center, x_cols, y_cols, z_cols),
-            TransformShiftXYZ(x[4], x[5], x[6], x_cols, y_cols, z_cols),
-        ],
-    )
-
-
-def coord_calibrate(model: CorrectionModel, df: pd.DataFrame) -> pd.DataFrame:
-    """Apply a correction model to gantry coordinates."""
-    df_tr = df.copy()
-    df_tr[["x", "y", "z"]] = model.apply(df[["x", "y", "z"]].to_numpy())
-    return df_tr
-
-
 def correction_terms(degree: Degree = DEFAULT_DEGREE) -> list[tuple[int, int]]:
     """Terms of the correction model besides the constant, as (power, axis) pairs.
 
-    The terms are ordered by power, and by axis within each power. With the default
-    degree (2, 2, 1) they are x, y, z, x**2 and y**2 and the returned value is
-    [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1)]
+    The terms are ordered by power, and by axis within each power. The default
+    degree is (2, 2, 1).
+
+    Examples:
+        With degree (2, 2, 1) the terms are x, y, z, x**2 and y**2, and the
+        returned value is
+        [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1)]
+
+        With degree (3, 3, 1) the terms are x, y, z, x**2, y**2, x**3 and y**3,
+        and the returned value is
+        [(1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (3, 0), (3, 1)]
     """
     return [
         (power, axis)
@@ -300,35 +262,63 @@ def correction_terms(degree: Degree = DEFAULT_DEGREE) -> list[tuple[int, int]]:
     ]
 
 
-def design_matrix(gantry: np.ndarray, degree: Degree = DEFAULT_DEGREE) -> np.ndarray:
+def design_matrix(
+    gantry_samples: FloatArray, degree: Degree = DEFAULT_DEGREE
+) -> FloatArray:
     """Design matrix of the correction model for a set of gantry positions.
 
-    The columns are the terms of ``correction_terms`` followed by a column of ones,
-    so each row of the least squares solution against the OptiTrack positions holds
-    the column of A that multiplies its term, and c in the last one.
+    The matrix has one row per position and one column per term of the model.
+    The columns are the terms of ``correction_terms``, in the same order and
+    evaluated at each position, followed by a column of ones for the constant.
+
+    Args:
+        gantry_samples (FloatArray): Gantry positions, shape (N, 3).
+        degree (Degree): Highest power of x, y and z in the model.
+
+    Returns:
+        FloatArray: Design matrix, shape (N, T + 1), with T the number of terms
+            of ``correction_terms``.
+
+    Examples:
+        With degree (2, 2, 1) the columns are [x, y, z, x**2, y**2, 1].
+        For samples [[2, 3, 5], [10, 20, 30]] the result is
+        [[ 2,  3,  5,   4,   9, 1],
+         [10, 20, 30, 100, 400, 1]]
     """
-    cols = [gantry[:, axis] ** power for power, axis in correction_terms(degree)]
-    return np.column_stack(cols + [np.ones(len(gantry))])
+    cols = [
+        gantry_samples[:, axis] ** power for power, axis in correction_terms(degree)
+    ]
+    return np.column_stack(cols + [np.ones(len(gantry_samples))])
 
 
-def correction_params_from_coef(
-    coef: np.ndarray, degree: Degree, scale: np.ndarray
-) -> CorrectionParams:
+def correction_from_coef(
+    coef: FloatArray, degree: Degree, scale: FloatArray
+) -> PolynomialCorrection:
     """Parameters of the correction model from the coefficients of a fit.
 
     ``coef`` has one row per column of the design matrix, built from the gantry
     positions divided by ``scale``. The scaling is undone here, so the parameters
     apply to the positions as they are.
+
+    Args:
+        coef (FloatArray): Coefficients of the fit, shape (T + 1, 3), with T the
+            number of terms of ``correction_terms``. Each row holds the
+            coefficients of one term for x, y and z, and the last row is c.
+        degree (Degree): Highest power of x, y and z in the model.
+        scale (FloatArray): Scale of each coordinate, shape (3,).
+
+    Returns:
+        PolynomialCorrection: Correction model with the parameters of the fit.
     """
     mat_a = np.zeros((max(degree), 3, 3))
     for row, (k, axis) in zip(coef, correction_terms(degree)):
         mat_a[k - 1, :, axis] = row / scale[axis] ** k
-    return CorrectionParams.model_validate(
+    return PolynomialCorrection.model_validate(
         {"c": coef[-1].tolist(), "A": mat_a.tolist()}
     )
 
 
-def correction_scale(gantry: np.ndarray) -> np.ndarray:
+def correction_scale(gantry: FloatArray) -> FloatArray:
     """Scale of each coordinate that brings the gantry positions to [-1, 1].
 
     The correction model is fitted on the scaled positions. In millimeters the
@@ -337,34 +327,57 @@ def correction_scale(gantry: np.ndarray) -> np.ndarray:
     ``numpy.linalg.lstsq`` treats as zero the singular values below the value
     specified in the `rcond` parameter. The default value for `rcond` (when None
     is specified) is the machine precision times the number of samples.
+
+    Args:
+        gantry (FloatArray): Gantry positions, shape (N, 3). NaN are ignored.
+
+    Returns:
+        FloatArray: Largest absolute value of each coordinate, shape (3,), or 1
+            for a coordinate that is always zero.
     """
     scale = np.nanmax(np.abs(gantry), axis=0)
     scale[scale == 0] = 1.0
     return scale
 
 
-def fit_correction_params(
-    gantry: np.ndarray, optitrack: np.ndarray, degree: Degree = DEFAULT_DEGREE
-) -> CorrectionParams:
+def fit_correction(
+    gantry_samples: FloatArray,
+    optitrack_samples: FloatArray,
+    degree: Degree = DEFAULT_DEGREE,
+) -> PolynomialCorrection:
     """Least squares fit of the correction model that maps gantry onto optitrack.
 
-    The samples must be free of NaN.
+    Args:
+        gantry_samples (FloatArray): Gantry positions, shape (N, 3).
+        optitrack_samples (FloatArray): OptiTrack positions, shape (N, 3), paired
+            row by row with the gantry ones.
+        degree (Degree): Highest power of x, y and z in the model.
+
+    Returns:
+        PolynomialCorrection: Fitted correction model.
     """
-    scale = correction_scale(gantry)
-    design = design_matrix(gantry / scale, degree)
-    coef, _, _, _ = np.linalg.lstsq(design, optitrack, rcond=None)
-    return correction_params_from_coef(coef, degree, scale)
+    valid = ~np.isnan(gantry_samples).any(axis=1) & ~np.isnan(optitrack_samples).any(
+        axis=1
+    )
+
+    gantry_samples = gantry_samples[valid]
+    optitrack_samples = optitrack_samples[valid]
+
+    scale = correction_scale(gantry_samples)
+    design = design_matrix(gantry_samples / scale, degree)
+    coef, _, _, _ = np.linalg.lstsq(design, optitrack_samples, rcond=None)
+    return correction_from_coef(coef, degree, scale)
 
 
 def reject_samples(
-    gantry: np.ndarray,
-    optitrack: np.ndarray,
-    time: np.ndarray,
+    gantry_samples: FloatArray,
+    optitrack_samples: FloatArray,
+    time: FloatArray,
     sigma: float = 5.0,
     margin_s: float = 0.25,
     iterations: int = 2,
     degree: Degree = DEFAULT_DEGREE,
-) -> np.ndarray:
+) -> BoolArray:
     """Samples of the correction fit to keep, found by iterated outlier rejection.
 
     Fits the model, measures the 3D residual, and rejects every sample farther than
@@ -381,22 +394,40 @@ def reject_samples(
     so ``sigma`` keeps its usual meaning.
 
     The samples must be free of NaN and ordered in time.
-    Returns the mask of the samples to keep.
+
+    Args:
+        gantry_samples (FloatArray): Gantry positions, shape (N, 3).
+        optitrack_samples (FloatArray): OptiTrack positions, shape (N, 3), paired
+            row by row with the gantry ones.
+        time (FloatArray): Time of each sample in seconds, shape (N,).
+        sigma (float): Rejection threshold, in robust standard deviations.
+        margin_s (float): Time rejected on either side of a rejected sample, in
+            seconds.
+        iterations (int): Number of rounds of fit and rejection, at least one.
+        degree (Degree): Highest power of x, y and z in the model.
+
+    Returns:
+        BoolArray: Mask of the samples to keep, shape (N,).
     """
-    keep = np.ones(len(gantry), dtype=bool)
+    keep = np.ones(len(gantry_samples), dtype=bool)
 
     for _ in range(max(iterations, 1)):
-        params = fit_correction_params(gantry[keep], optitrack[keep], degree)
-        residual = np.linalg.norm(params.apply(gantry) - optitrack, axis=1)
+        correction = fit_correction(
+            gantry_samples[keep], optitrack_samples[keep], degree
+        )
+        residual = np.linalg.norm(
+            correction.apply(gantry_samples) - optitrack_samples, axis=1
+        )
         median = np.median(residual)
         spread = np.median(np.abs(residual - median)) * 1.4826
         rejected = residual >= median + sigma * spread
 
         if margin_s > 0 and rejected.any():
-            # Each rejected sample widens into the interval of samples within
-            # margin_s of it, and the mask is the union of those intervals. Every
-            # interval contributes one +1 and one -1 to the edge count, so the
-            # running sum gives how many of them cover each sample.
+            # Each rejected sample widens into the interval of samples
+            # within `margin_s` seconds of it, and the mask is the union
+            # of those intervals. Every interval contributes one +1 and
+            # one -1 to the edge count, so the running sum gives how
+            # many of them cover each sample.
             start = np.searchsorted(time, time[rejected] - margin_s, side="left")
             end = np.searchsorted(time, time[rejected] + margin_s, side="right")
             edges = np.zeros(len(time) + 1, dtype=int)
@@ -409,14 +440,24 @@ def reject_samples(
     return keep
 
 
-def interp_columns(t: np.ndarray, t_src: np.ndarray, values: np.ndarray) -> np.ndarray:
+def interp_columns(t: FloatArray, t_src: FloatArray, values: FloatArray) -> FloatArray:
     """Resample the columns of ``values``, taken at ``t_src``, onto the times ``t``.
 
     ``values`` has one row per sample of ``t_src`` and any number of columns,
     each interpolated independently. Times outside the range covered by
     ``t_src`` are returned as NaN.
+
+    Args:
+        t (FloatArray): Times to resample onto, shape (M,) or (M, 1).
+        t_src (FloatArray): Times of the samples, increasing, shape (N,) or (N, 1).
+        values (FloatArray): Samples, shape (N, K).
+
+    Returns:
+        FloatArray: Resampled values, shape (M, K).
     """
-    values = np.asarray(values)
+    t = t.flatten()
+    t_src = t_src.flatten()
+
     return np.column_stack(
         [
             np.interp(t, t_src, values[:, i], left=np.nan, right=np.nan)
@@ -425,41 +466,18 @@ def interp_columns(t: np.ndarray, t_src: np.ndarray, values: np.ndarray) -> np.n
     )
 
 
-# Objective to minimize when fitting the alignment/correction parameters
-Objective = Literal["mse", "mean_distance"]
-
-
 class MinimizeOptions(BaseModel):
-    # Options for scipy.optimize.minimize.
-    # Method should be one of the supported by scipy.optimize.minimize
-    # https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize.html
-    method: Literal[
-        "Nelder-Mead",
-        "Powell",
-        "CG",
-        "BFGS",
-        "Newton-CG",
-        "L-BFGS-B",
-        "TNC",
-        "COBYLA",
-        "COBYQA",
-        "SLSQP",
-        "trust-constr",
-        "dogleg",
-        "trust-ncg",
-        "trust-exact",
-        "trust-krylov",
-    ] = "Powell"
-    tolerance: float = 1e-9
+    # Options for scipy.optimize.minimize_scalar.
+    # Method should be one of the supported by scipy.optimize.minimize_scalar
+    # https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.minimize_scalar.html
+    method: Literal["brent", "golden"] | None = "brent"
+    tolerance: float | None = 1e-9
     display: bool = True
 
 
 class CalibrationAlignmentConfig(BaseModel):
     enabled: bool = True
-    init_params: list[float] | None = None
-    max_rotation: float | None = np.pi / 32
-    rotation_center: tuple[float, float, float] = ROTATION_CENTER
-    objective: Objective = "mse"
+    init_time_offset: float | None = None
     minimize_options: MinimizeOptions = Field(default_factory=MinimizeOptions)
 
 
@@ -479,11 +497,8 @@ class SkipSamplesConfig(BaseModel):
 
 class CalibrationCorrectionConfig(BaseModel):
     enabled: bool = True
-    # Highest power of x, y and z in the correction model. See CorrectionParams.
+    # Highest power of x, y and z in the correction model. See PolynomialCorrection.
     degree: Degree = DEFAULT_DEGREE
-    init_params: list[float] | None = None
-    objective: Objective = "mse"
-    minimize_options: MinimizeOptions = Field(default_factory=MinimizeOptions)
     reject_samples: RejectSamplesConfig = Field(default_factory=RejectSamplesConfig)
     skip_samples: SkipSamplesConfig = Field(default_factory=SkipSamplesConfig)
 
@@ -497,12 +512,65 @@ class CalibrationConfig(BaseModel):
     )
 
 
+class AlignmentTransform(BaseModel):
+    """Alignment of the OptiTrack positions with the gantry positions.
+
+    The aligned position at time t is
+
+        pos_aligned(t) = R @ pos(t - time_offset) + translation
+
+    where pos is a position (x, y, z) and R is the rotation matrix of ``rotation``.
+
+    Attributes:
+        time_offset: Time shift in seconds.
+        rotation: Rotation angles (rx, ry, rz) in radians about the fixed x, y and
+            z axes, applied in that order (R = Rz @ Ry @ Rx).
+        translation: Translation (tx, ty, tz) in mm.
+    """
+
+    time_offset: float
+    rotation: Vector3
+    translation: Vector3
+
+    @classmethod
+    def from_vector(cls, x: npt.ArrayLike) -> "AlignmentTransform":
+        """Build alignment from vector (dt, rx, ry, rz, tx, ty, tz)."""
+        dt, rx, ry, rz, tx, ty, tz = np.asarray(x, dtype=float).tolist()
+        return cls(time_offset=dt, rotation=(rx, ry, rz), translation=(tx, ty, tz))
+
+    def to_vector(self) -> FloatArray:
+        """Alignment as vector (dt, rx, ry, rz, tx, ty, tz)."""
+        return np.array([self.time_offset, *self.rotation, *self.translation])
+
+    def apply(
+        self,
+        time: FloatArray,
+        samples: FloatArray,
+    ) -> FloatArray:
+        """Align positions.
+
+        The alignment shifts the time base, rotates, and translates.
+
+        Args:
+            time (FloatArray): Time of each sample in seconds, shape (N,) or (N, 1).
+            samples (FloatArray): Positions, shape (N, 3).
+
+        Returns:
+            FloatArray: Aligned positions, shape (N, 3). The samples shifted outside
+                the time range are NaN.
+        """
+        ret = interp_columns(time - self.time_offset, time, samples)
+        ret = scp_tr.Rotation.from_euler("xyz", self.rotation).apply(ret)
+        ret += np.asarray(self.translation)
+        return ret
+
+
 class CalibrationParams(BaseModel):
-    alignment: list[float] | None = None
-    correction: CorrectionParams | None = None
+    alignment: AlignmentTransform | None = None
+    correction: PolynomialCorrection | None = None
 
 
-def load_correction_params(filename: str | Path) -> CorrectionParams:
+def load_correction(filename: str | Path) -> PolynomialCorrection:
     """Load the parameters of the correction model from a file."""
     with open(filename, "r") as f:
         calibration_params = CalibrationParams.model_validate_json(f.read())
@@ -511,6 +579,127 @@ def load_correction_params(filename: str | Path) -> CorrectionParams:
         raise ValueError(f"No correction parameters in {filename}")
 
     return calibration_params.correction
+
+
+def samples_mse(a: FloatArray, b: FloatArray) -> float:
+    """Mean squared distance between two sets of positions paired row by row.
+
+    Args:
+        a (FloatArray): Positions, shape (N, 3).
+        b (FloatArray): Positions, shape (N, 3).
+
+    Returns:
+        float: Mean of the squared distances, ignoring the pairs with NaN.
+    """
+    return float(np.nanmean(np.sum((a - b) ** 2, axis=1)))
+
+
+def samples_mean_distance(a: FloatArray, b: FloatArray) -> float:
+    """Mean distance between two sets of positions paired row by row.
+
+    Args:
+        a (FloatArray): Positions, shape (N, 3).
+        b (FloatArray): Positions, shape (N, 3).
+
+    Returns:
+        float: Mean of the distances, ignoring the pairs with NaN.
+    """
+    return float(np.nanmean(np.sqrt(np.sum((a - b) ** 2, axis=1))))
+
+
+def fit_rigid_transform(
+    source: FloatArray, target: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """Find the rotation and the translation that best move ``source`` to ``target``.
+
+    Both arrays have one x, y, z row per point. The result minimizes the squared
+    distance between ``source @ rotation.T + translation`` and ``target``
+    (Kabsch algorithm).
+    """
+    valid = ~np.isnan(source).any(axis=1) & ~np.isnan(target).any(axis=1)
+    source = source[valid, :]
+    target = target[valid, :]
+
+    source_center = source.mean(axis=0)
+    target_center = target.mean(axis=0)
+
+    best_rotation, _ = scp_tr.Rotation.align_vectors(
+        target - target_center, source - source_center
+    )
+
+    rotation = best_rotation.as_matrix()
+    return rotation, target_center - rotation @ source_center
+
+
+def fit_alignment(
+    time: FloatArray,
+    gantry_samples: FloatArray,
+    optitrack_samples: FloatArray,
+    config: CalibrationAlignmentConfig | None = None,
+) -> AlignmentTransform:
+    """Fit the alignment of the OptiTrack positions with the gantry positions.
+
+    The alignment shifts the OptiTrack positions in time, rotates them and
+    translates them (see ``AlignmentTransform``). For a given time shift, the
+    rotation and the translation that minimize the mean squared error are found
+    with the Kabsch algorithm (see ``fit_rigid_transform``). The time shift is
+    found with a numerical minimization of that error, starting at
+    ``config.init_time_offset``. This minimization is local, so the initial time
+    shift must be close to the real one.
+
+    Args:
+        time (FloatArray): Time of each sample in seconds, shape (N,) or (N, 1).
+        gantry_samples (FloatArray): Gantry positions, shape (N, 3).
+        optitrack_samples (FloatArray): OptiTrack positions, shape (N, 3), paired
+            row by row with the gantry ones. The pairs with NaN are ignored.
+        config (CalibrationAlignmentConfig | None): Settings of the fit. None
+            uses the default ones.
+
+    Returns:
+        AlignmentTransform: Fitted alignment.
+    """
+    g_xyz, o_xyz = gantry_samples, optitrack_samples
+    config = config or CalibrationAlignmentConfig()
+    t0 = config.init_time_offset or 0
+
+    def align_fn(time_offset: float) -> float:
+        optitrack_shift = interp_columns(time - time_offset, time, o_xyz)
+        rotation, translation = fit_rigid_transform(optitrack_shift, g_xyz)
+        return samples_mse(g_xyz, optitrack_shift @ rotation.T + translation)
+
+    logger.info("Aligning OptiTrack data with gantry data...")
+
+    res = scp.optimize.minimize_scalar(
+        fun=align_fn,
+        bracket=(t0 - 0.5, t0 + 0.5),
+        tol=config.minimize_options.tolerance,
+        options={"disp": 1 if config.minimize_options.display else 0},
+        method=config.minimize_options.method,
+    )
+
+    if not res.success:
+        logger.warning("The alignment fit did not converge: %s", res.message)
+
+    time_offset = float(res.x)
+    optitrack_shift = interp_columns(time - time_offset, time, optitrack_samples)
+    rotation, translation = fit_rigid_transform(optitrack_shift, gantry_samples)
+
+    alignment = AlignmentTransform(
+        time_offset=time_offset,
+        rotation=scp_tr.Rotation.from_matrix(rotation).as_euler("xyz").tolist(),
+        translation=translation.tolist(),
+    )
+
+    logger.info("Alignment completed. Parameters: %s", alignment)
+
+    o_xyz_corrected = optitrack_shift @ rotation.T + translation
+    mean_dist_err = samples_mean_distance(g_xyz, o_xyz_corrected)
+    mean_sq_err = samples_mse(g_xyz, o_xyz_corrected)
+
+    logger.info("Alignment mean distance error: %f", mean_dist_err)
+    logger.info("Alignment mean square error: %f", mean_sq_err)
+
+    return alignment
 
 
 def get_processed_data(
@@ -570,87 +759,22 @@ def get_processed_data(
     # Align the OptiTrack data with the gantry data
     # -------------------------------------------------------------------------
 
-    rotation_center = config.alignment.rotation_center
-
-    alignment_params_array: np.ndarray | None = None
+    alignment: AlignmentTransform | None = None
     if config.alignment.enabled and calibration_params.alignment is not None:
-        alignment_params_array = np.array(calibration_params.alignment)
+        alignment = calibration_params.alignment
     elif config.alignment.enabled:
-        # Gantry data
-        df_g_xyz: pd.DataFrame = df.loc[:, ["time", "GAN.X", "GAN.Y", "GAN.Z"]]
-        df_g_xyz.columns = pd.Index(["time", "x", "y", "z"])
+        time = df.loc[:, ["time"]].to_numpy()
+        g_xyz = df.loc[:, ["GAN.X", "GAN.Y", "GAN.Z"]].to_numpy()  # Gantry data
+        o_xyz = df.loc[:, ["RB.X", "RB.Y", "RB.Z"]].to_numpy()  # OptiTrack data
 
-        # OptiTrack data
-        df_o_xyz: pd.DataFrame = df.loc[:, ["time", "RB.X", "RB.Y", "RB.Z"]]
-        df_o_xyz.columns = pd.Index(["time", "x", "y", "z"])
+        alignment = fit_alignment(time, g_xyz, o_xyz, config.alignment)
 
-        # Initial alignment parameters
-        if config.alignment.init_params:
-            x0 = np.array(config.alignment.init_params)
-        else:
-            x0 = np.zeros(7)
-
-        bounds: list[tuple[float | None, float | None]] | None = None
-
-        if max_rotation := config.alignment.max_rotation:
-            bounds = [(None, None) for _ in range(len(x0))]
-            bounds[1] = (x0[1] - max_rotation, x0[1] + max_rotation)
-            bounds[2] = (x0[2] - max_rotation, x0[2] + max_rotation)
-            bounds[3] = (x0[3] - max_rotation, x0[3] + max_rotation)
-
-        objective_fn = (
-            coord_mse if config.alignment.objective == "mse" else coord_mean_distance
-        )
-        min_opts = config.alignment.minimize_options
-
-        def opt_callback(intermediate_result):
-            if min_opts.display:
-                fval = getattr(intermediate_result, "fun", intermediate_result)
-                print(f"fval: {fval}")
-
-        logger.info("Aligning OptiTrack data with gantry data...")
-        res = scp.optimize.minimize(  # type: ignore[call-overload]
-            fun=lambda x: objective_fn(
-                df_g_xyz, coord_align(x, df_o_xyz, rotation_center)
-            ),
-            x0=x0,
-            bounds=bounds,
-            tol=min_opts.tolerance,
-            options={"disp": min_opts.display},
-            callback=opt_callback,
-            method=min_opts.method,
-        )
-
-        if not res.success:
-            logger.warning("The alignment fit did not converge: %s", res.message)
-
-        alignment_params_array = res.x
-        logger.info("Alignment completed. Parameters: %s", alignment_params_array)
-
-        df_o_aligned = coord_align(res.x, df_o_xyz, rotation_center)
-        mean_dist_err = coord_mean_distance(df_g_xyz, df_o_aligned)
-        mean_sq_err = coord_mse(df_g_xyz, df_o_aligned)
-
-        logger.info("Alignment mean distance error: %f", mean_dist_err)
-        logger.info("Alignment mean square error: %f", mean_sq_err)
-
-    if alignment_params_array is not None:
+    if alignment is not None:
         # Transform all the OptiTrack coordinates in the dataframe
-        cols_params = {
-            f"{axis.lower()}_cols": [
-                col for col in df.columns if col.startswith((f"M.{axis}", f"RB.{axis}"))
-            ]
-            for axis in ["X", "Y", "Z"]
-        }
-
-        df = coord_align(
-            alignment_params_array,
-            df,
-            rotation_center,
-            x_cols=cols_params["x_cols"],
-            y_cols=cols_params["y_cols"],
-            z_cols=cols_params["z_cols"],
-        )
+        time = df.loc[:, "time"].to_numpy()
+        for x_col in [col for col in df.columns if col.startswith(("M.X", "RB.X"))]:
+            cols = [x_col.replace(".X", f".{axis}", 1) for axis in "XYZ"]
+            df[cols] = alignment.apply(time, df[cols].to_numpy())
 
     # -------------------------------------------------------------------------
     # Skip samples
@@ -678,17 +802,17 @@ def get_processed_data(
     # -------------------------------------------------------------------------
 
     if config.correction.enabled and config.correction.reject_samples.enabled:
-        mat_g_xyz = df[["GAN.X", "GAN.Y", "GAN.Z"]].to_numpy()
-        mat_o_xyz = df[["RB.X", "RB.Y", "RB.Z"]].to_numpy()
-        mat_t = df["time"].to_numpy()
-        valid = ~(np.isnan(mat_g_xyz).any(axis=1) | np.isnan(mat_o_xyz).any(axis=1))
+        g_xyz = df[["GAN.X", "GAN.Y", "GAN.Z"]].to_numpy()
+        o_xyz = df[["RB.X", "RB.Y", "RB.Z"]].to_numpy()
+        time = df["time"].to_numpy()
+        valid = ~np.isnan(g_xyz).any(axis=1) & ~np.isnan(o_xyz).any(axis=1)
         valid = cast(np.typing.NDArray[np.bool], valid)
 
         reject_opts = config.correction.reject_samples
         keep = reject_samples(
-            mat_g_xyz[valid],
-            mat_o_xyz[valid],
-            mat_t[valid],
+            g_xyz[valid],
+            o_xyz[valid],
+            time[valid],
             sigma=reject_opts.sigma,
             margin_s=reject_opts.margin_s,
             iterations=reject_opts.iterations,
@@ -705,109 +829,52 @@ def get_processed_data(
         df.loc[df.index[valid][~keep], coord_cols] = np.nan
 
     # -------------------------------------------------------------------------
-    # Calculate and apply non-linear coordinate transformation to correct the
-    # misalignments between the gantry and the OptiTrack system.
+    # Correct the gantry positions
     #
-    # We consider the following transformation:
+    # The correction model maps the gantry positions onto the aligned OptiTrack
+    # positions:
     #
-    #   pos_optitrack = c + pos_gantry @ A_1.T + ... + pos_gantry ** n @ A_n.T
+    #    pos_optitrack = c + A_1 @ pos_gantry + ... + A_n @ pos_gantry**n
     #
-    # where:
-    #   - pos_gantry is the position of the gantry (row vector)
-    #   - pos_optitrack is the position of the OptiTrack system (row vector)
-    #   - A_1, ..., A_n are 3x3 matrices
-    #   - c is a 3x1 vector
-    #
-    # The parameters are the vector c and the elements of the matrices A_k, in
-    # the columns of the powers that the degree of the configuration allows.
-    # See CorrectionParams.
+    # where the powers are element-wise, c is a vector and A_1, ..., A_n are 3x3
+    # matrices (see ``PolynomialCorrection``). Each coordinate enters with the
+    # powers up to its entry in ``config.correction.degree``.
     # -------------------------------------------------------------------------
 
-    correction_params: CorrectionParams | None = None
+    correction: PolynomialCorrection | None = None
     degree = config.correction.degree
 
     if config.correction.enabled and calibration_params.correction is not None:
-        correction_params = calibration_params.correction
+        correction = calibration_params.correction
 
-        if correction_params.degree != max(degree):
+        if correction.degree != max(degree):
             logger.warning(
                 "The correction parameters are of degree %d, but the degree of the "
                 "configuration is %s",
-                correction_params.degree,
+                correction.degree,
                 degree,
             )
     elif config.correction.enabled:
-        # Gantry data
-        df_g_xyz = df.loc[:, ["time", "GAN.X", "GAN.Y", "GAN.Z"]]
-        df_g_xyz.columns = pd.Index(["time", "x", "y", "z"])
+        g_xyz = df.loc[:, ["GAN.X", "GAN.Y", "GAN.Z"]].to_numpy()  # Gantry data
+        o_xyz = df.loc[:, ["RB.X", "RB.Y", "RB.Z"]].to_numpy()  # OptiTrack data
 
-        # OptiTrack data
-        df_o_xyz = df.loc[:, ["time", "RB.X", "RB.Y", "RB.Z"]]
-        df_o_xyz.columns = pd.Index(["time", "x", "y", "z"])
+        logger.info("Fitting correction model for gantry data...")
+        correction = fit_correction(g_xyz, o_xyz, degree)
 
-        logger.info("Correcting gantry data...")
-        mat_g_xyz = df_g_xyz[["x", "y", "z"]].to_numpy()
-        mat_o_xyz = df_o_xyz[["x", "y", "z"]].to_numpy()
+        g_xyz_corrected = correction.apply(g_xyz)
+        mean_dist_err = samples_mean_distance(o_xyz, g_xyz_corrected)
+        mean_sq_err = samples_mse(o_xyz, g_xyz_corrected)
 
-        valid = ~(np.isnan(mat_g_xyz).any(axis=1) | np.isnan(mat_o_xyz).any(axis=1))
-        mat_g_xyz, mat_o_xyz = mat_g_xyz[valid], mat_o_xyz[valid]
-
-        if config.correction.objective == "mse":
-            # The correction model is linear in c and the matrices A_k, so we
-            # use linear least squares to minimize the mean square error.
-            correction_params = fit_correction_params(mat_g_xyz, mat_o_xyz, degree)
-        else:
-            # The parameters to optimize are the coefficients of the model on the
-            # scaled gantry positions, one row of three per term and one for c
-            # (see correction_scale). The initial point is the identity.
-            terms = correction_terms(degree)
-            scale = correction_scale(mat_g_xyz)
-            coef0 = np.zeros((len(terms) + 1, 3))
-            for row, (k, axis) in enumerate(terms):
-                if k == 1:
-                    coef0[row, axis] = scale[axis]
-
-            mat_d = design_matrix(mat_g_xyz / scale, degree)
-
-            def mean_distance(x: np.ndarray) -> float:
-                err = mat_d @ x.reshape(-1, 3) - mat_o_xyz
-                return float(np.sqrt((err**2).sum(axis=1)).mean())
-
-            min_opts = config.correction.minimize_options
-
-            def opt_callback(intermediate_result):
-                if min_opts.display:
-                    fval = getattr(intermediate_result, "fun", intermediate_result)
-                    print(f"fval: {fval}")
-
-            res = scp.optimize.minimize(  # type: ignore[call-overload]
-                fun=mean_distance,
-                x0=coef0.flatten(),
-                tol=min_opts.tolerance,
-                options={"disp": min_opts.display},
-                callback=opt_callback,
-                method=min_opts.method,
-            )
-
-            if not res.success:
-                logger.warning("The correction fit did not converge: %s", res.message)
-
-            correction_params = correction_params_from_coef(
-                res.x.reshape(-1, 3), degree, scale
-            )
-
-        df_g_correct = coord_calibrate(correction_params, df_g_xyz)
-        mean_dist_err = coord_mean_distance(df_o_xyz, df_g_correct)
-        mean_sq_err = coord_mse(df_o_xyz, df_g_correct)
-
-        logger.info("Correction completed. Parameters: %s", correction_params)
+        logger.info("Correction completed. Parameters: %s", correction)
         logger.info("Correction mean distance error: %f", mean_dist_err)
         logger.info("Correction mean square error: %f", mean_sq_err)
 
-    if correction_params is not None:
+    if correction is not None:
         df_correct: pd.DataFrame = df.loc[:, ["GAN.X", "GAN.Y", "GAN.Z"]]
         df_correct.columns = pd.Index(["x", "y", "z"])
-        df_correct = coord_calibrate(correction_params, df_correct)
+        df_correct[["x", "y", "z"]] = correction.apply(
+            df_correct[["x", "y", "z"]].to_numpy()
+        )
 
         # Add final calibrated coordinates to the dataframe
         df["GAN.CALIBRATED.X"] = df_correct["x"]
@@ -838,12 +905,9 @@ def get_processed_data(
     # Create the CalibrationParams object to return
     # -------------------------------------------------------------------------
 
-    def np_to_list(x: np.ndarray | None) -> list[float] | None:
-        return x.tolist() if x is not None else None
-
     calibration_params = CalibrationParams(
-        alignment=np_to_list(alignment_params_array),
-        correction=correction_params,
+        alignment=alignment,
+        correction=correction,
     )
 
     # -------------------------------------------------------------------------

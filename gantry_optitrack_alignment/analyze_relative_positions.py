@@ -20,12 +20,7 @@ import sys
 
 import numpy as np
 import pandas as pd
-from coordinates_utils import (
-    TransformRotate,
-    TransformShiftT,
-    TransformShiftXYZ,
-    coord_transform,
-)
+from data import AlignmentTransform
 
 logger = logging.getLogger(__name__)
 
@@ -387,77 +382,44 @@ def calculate_position_statistics(
     return stats
 
 
-def load_alignment_parameters(json_file: str) -> dict:
+def load_alignment(json_file: str) -> AlignmentTransform:
     """
-    Load alignment parameters from JSON file.
+    Load the alignment from JSON file.
 
     Args:
         json_file: Path to the alignment JSON file
 
     Returns:
-        Dictionary with alignment parameters
+        Alignment of the OptiTrack positions with the gantry positions
     """
     with open(json_file, "r") as f:
         alignment_data = json.load(f)
 
-    return alignment_data["alignment_parameters"]
+    return AlignmentTransform.model_validate(alignment_data["alignment_parameters"])
 
 
 def transform_to_gantry_coordinates(
-    df: pd.DataFrame, alignment_params: dict, objects: list[str]
+    df: pd.DataFrame, alignment: AlignmentTransform, objects: list[str]
 ) -> pd.DataFrame:
     """
-    Transform OptiTrack coordinates to gantry coordinates using alignment parameters.
+    Transform OptiTrack coordinates to gantry coordinates using the alignment.
 
     Args:
         df: DataFrame with OptiTrack position data (in mm)
-        alignment_params: Alignment parameters from JSON file
+        alignment: Alignment of the OptiTrack positions with the gantry positions
         objects: List of object names
 
     Returns:
         DataFrame with additional gantry coordinate columns (in mm)
     """
     result_df = df.copy()
-
-    # Extract alignment parameters (already in mm)
-    x_shift = alignment_params["translation"]["x_shift_mm"]
-    y_shift = alignment_params["translation"]["y_shift_mm"]
-    z_shift = alignment_params["translation"]["z_shift_mm"]
-
-    x_rot = alignment_params["rotation"]["x_rotation_rad"]
-    y_rot = alignment_params["rotation"]["y_rotation_rad"]
-    z_rot = alignment_params["rotation"]["z_rotation_rad"]
-
-    t_shift = alignment_params["time_shift"]["t_shift_seconds"]
+    time = df["time"].to_numpy()
 
     # Transform coordinates for each object
     for obj_name in objects:
-        # Create temporary DataFrame for this object
-        obj_df = pd.DataFrame(
-            {
-                "time": df["time"],
-                "x": df[f"{obj_name}_abs_X"],
-                "y": df[f"{obj_name}_abs_Y"],
-                "z": df[f"{obj_name}_abs_Z"],
-            }
-        )
-
-        # Apply transformations in the same order as the alignment process
-        transformed_df = coord_transform(
-            obj_df,
-            [
-                TransformShiftXYZ(x_shift, y_shift, z_shift),
-                TransformRotate("x", x_rot),
-                TransformRotate("y", y_rot),
-                TransformRotate("z", z_rot),
-                TransformShiftT(t_shift),
-            ],
-        )
-
-        # Add transformed coordinates to result
-        result_df[f"{obj_name}_gantry_X"] = transformed_df["x"]
-        result_df[f"{obj_name}_gantry_Y"] = transformed_df["y"]
-        result_df[f"{obj_name}_gantry_Z"] = transformed_df["z"]
+        abs_cols = [f"{obj_name}_abs_{axis}" for axis in "XYZ"]
+        gantry_cols = [f"{obj_name}_gantry_{axis}" for axis in "XYZ"]
+        result_df[gantry_cols] = alignment.apply(time, df[abs_cols].to_numpy())
 
     return result_df
 
@@ -728,11 +690,11 @@ def main():
     gantry_stats = None
     if args.alignment_json:
         logger.info("Loading alignment parameters...")
-        alignment_params = load_alignment_parameters(args.alignment_json)
+        alignment = load_alignment(args.alignment_json)
 
         logger.info("Transforming to gantry coordinates...")
         rel_df = transform_to_gantry_coordinates(
-            rel_df, alignment_params, list(objects.keys())
+            rel_df, alignment, list(objects.keys())
         )
 
         logger.info("Calculating gantry relative positions...")

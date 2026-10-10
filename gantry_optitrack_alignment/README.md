@@ -12,7 +12,7 @@ python3 scripts/download_dataset.py GANTRY_MEASUREMENTS.zip OPTITRACK_MEASUREMEN
 
 The scripts expect the extracted directories in `data/roboloc-g/`. If you used the downloader's `--dest` option, set `ROBOLOC_G_DATA_DIR` to that destination. Processing requires Python 3 with NumPy, pandas, SciPy and pydantic, and Bash for the batch scripts.
 
-`data.py` and `coordinates_utils.py` are copies of the files with the same name in `calibration/src/` of the [linuxcnc_gantry_robot](https://github.com/GTEC-UDC/linuxcnc_gantry_robot) repository, which contains the calibration of the gantry (`run_calibration.py`) and its other scripts. Do not edit them here; copy them again to update them.
+`data.py` is a copy of the file with the same name in `calibration/src/` of the [linuxcnc_gantry_robot](https://github.com/GTEC-UDC/linuxcnc_gantry_robot) repository, which contains the calibration of the gantry (`run_calibration.py`) and its other scripts.
 
 ## Main scripts
 

@@ -1,53 +1,24 @@
 {
   "metadata": {
-    "timestamp": "2026-09-29T15:37:09.118871",
+    "timestamp": "2026-10-10T18:42:59.508852",
     "program": "generate_corrected_ground_truth.py",
-    "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform positions of the random2 take (same convention as random2_alignment.json)"
+    "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform positions of the random2 take"
   },
   "alignment_parameters": {
-    "translation": {
-      "x_shift_mm": -2647.5076651815243,
-      "y_shift_mm": 2228.1237236539873,
-      "z_shift_mm": -2463.3870040702777
-    },
-    "rotation": {
-      "x_rotation_rad": 0.011641773226503727,
-      "y_rotation_rad": 0.003602048631543342,
-      "z_rotation_rad": -1.6513943688817996,
-      "x_rotation_deg": 0.6670244719270625,
-      "y_rotation_deg": 0.20638218418830723,
-      "z_rotation_deg": -94.61792764859733
-    },
-    "time_shift": {
-      "t_shift_seconds": 0.016972836015648377
-    },
-    "matrix_optitrack_to_gantry": {
-      "R": [
-        [
-          -0.08051028671196599,
-          0.9966895670808557,
-          -0.011313735268822908
-        ],
-        [
-          -0.996747269389451,
-          -0.08046355615727173,
-          0.00452737177598156
-        ],
-        [
-          0.0036020408422657133,
-          0.011641434735530308,
-          0.9999257483928841
-        ]
-      ],
-      "t_mm": [
-        2461.769379155881,
-        2448.460608798199,
-        -2446.8019674548673
-      ]
-    }
+    "time_offset": 0.016972698734616584,
+    "rotation": [
+      0.011641773228274754,
+      -0.0036020486305345933,
+      -1.6513943722035158
+    ],
+    "translation": [
+      2461.769375262413,
+      2448.4606112070633,
+      -2446.8019674569355
+    ]
   },
   "results": {
-    "rms_error_mm": 1.8858396933696233,
+    "rms_error": 1.8858396936694037,
     "input_samples_used": 18489
   }
 }

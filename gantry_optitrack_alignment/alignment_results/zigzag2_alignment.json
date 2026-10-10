@@ -1,43 +1,29 @@
 {
   "metadata": {
-    "timestamp": "2025-07-09T12:55:00.233435",
+    "timestamp": "2026-10-10T18:42:09.828109",
     "program": "run_alignment.py",
-    "description": "Gantry-OptiTrack alignment parameters (translation and rotation only)",
+    "description": "Gantry-OptiTrack alignment parameters",
     "input_files": {
-      "gantry": "../dataset/gantry_measurements/zigzag2_gantry.csv",
-      "optitrack": "../dataset/OptiTrack/zigzag2_optitrack.csv"
+      "gantry": "zigzag2_gantry.csv",
+      "optitrack": "zigzag2_optitrack.csv"
     }
   },
   "alignment_parameters": {
-    "translation": {
-      "x_shift_mm": -2649.073128560023,
-      "y_shift_mm": 2222.1045884553537,
-      "z_shift_mm": -2461.5143921717327
-    },
-    "rotation": {
-      "x_rotation_rad": 0.01120300541025569,
-      "y_rotation_rad": 0.003445803004598074,
-      "z_rotation_rad": -1.6520201666067016,
-      "x_rotation_deg": 0.6418849278698784,
-      "y_rotation_deg": 0.19742996919696784,
-      "z_rotation_deg": -94.6537832170631
-    },
-    "time_shift": {
-      "t_shift_seconds": 0.01721568614338119
-    }
+    "time_offset": 0.015106164268861938,
+    "rotation": [
+      0.0110973980563851,
+      -0.003547449836414085,
+      -1.652153715159658
+    ],
+    "translation": [
+      2456.646245875669,
+      2449.497534310636,
+      -2446.298898409177
+    ]
   },
   "results": {
-    "final_mse_error": 4.713138834201666,
-    "parameter_count": 7,
-    "input_samples_used": 12184,
-    "raw_parameters_array": [
-      -2649.073128560023,
-      2222.1045884553537,
-      -2461.5143921717327,
-      0.01120300541025569,
-      0.003445803004598074,
-      -1.6520201666067016,
-      0.01721568614338119
-    ]
+    "mean_distance_error": 4.664691335389147,
+    "mean_square_error": 25.569279872921925,
+    "input_samples_used": 11466
   }
 }

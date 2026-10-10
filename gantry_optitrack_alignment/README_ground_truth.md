@@ -136,21 +136,19 @@ time,Grua.X,Grua.Y,Grua.Z,UWB_tag.X,UWB_tag.Y,UWB_tag.Z,FTM_tag.X,FTM_tag.Y,FTM_
 
 ### 3. Coordinate Transformation
 
-The alignment parameters transform OptiTrack → Gantry coordinates. For ground truth generation, we apply the **inverse transformation** (Gantry → OptiTrack):
+The alignment transforms OptiTrack → Gantry coordinates (see [alignment](README_alignment.md)):
 
-**Original transformation order:**
-1. Translate by (x_shift, y_shift, z_shift)
-2. Rotate around X-axis by x_rotation_rad
-3. Rotate around Y-axis by y_rotation_rad  
-4. Rotate around Z-axis by z_rotation_rad
-5. Apply time shift
+```
+pos_gantry = R @ pos_optitrack + translation
+```
 
-**Inverse transformation order:**
-1. Reverse Z rotation: -z_rotation_rad
-2. Reverse Y rotation: -y_rotation_rad
-3. Reverse X rotation: -x_rotation_rad
-4. Reverse translation: (-x_shift, -y_shift, -z_shift)
-5. Apply time shift (optional)
+For ground truth generation, we apply the **inverse transformation** (Gantry → OptiTrack):
+
+```
+pos_optitrack = R.T @ (pos_gantry - translation)
+```
+
+The time offset of the alignment is applied only with `--apply-time-shift`.
 
 ### 4. Time Synchronization
 
@@ -247,6 +245,8 @@ ground_truth_results/
 ```
 pandas>=1.3.0
 numpy>=1.20.0
+scipy
+pydantic
 ```
 
 ### Required Files

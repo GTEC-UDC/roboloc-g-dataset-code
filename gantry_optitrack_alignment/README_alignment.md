@@ -1,31 +1,30 @@
-# Gantry-OptiTrack Alignment (Translation and Rotation Only)
+# Gantry-OptiTrack Alignment
 
-This document describes the new `run_alignment.py` program, which performs only the basic alignment (translation and rotation) between gantry and OptiTrack coordinate systems, without the more complex calibration transformations.
+This document describes the `run_alignment.py` program, which aligns the OptiTrack positions of a take with the gantry positions.
 
 ## Overview
 
 The `run_calibration.py` program of the [linuxcnc_gantry_robot](https://github.com/GTEC-UDC/linuxcnc_gantry_robot) repository (`calibration/src/`) performs two main operations:
-1. **Alignment**: Basic coordinate system alignment using translation, rotation, and time shift (7 parameters)
+1. **Alignment**: Coordinate system alignment with a time offset, a rotation and a translation
 2. **Calibration**: Position-dependent correction of the gantry with a polynomial model
 
-The new `run_alignment.py` program performs **only the alignment step**, which is often sufficient for many applications and is much faster to compute.
+The `run_alignment.py` program performs **only the alignment step**, with the same code (`fit_alignment` of `data.py`).
 
-## Alignment Parameters
+## Alignment Model
 
-The alignment uses up to 7 parameters to transform the OptiTrack coordinate system to match the gantry coordinate system:
+The alignment transforms the OptiTrack positions to the gantry coordinate system. The aligned position at time `t` is
 
-1. **Translation (3 parameters)**:
-   - `x_shift`: Translation along X-axis (mm)
-   - `y_shift`: Translation along Y-axis (mm) 
-   - `z_shift`: Translation along Z-axis (mm)
+```
+pos_aligned(t) = R @ pos(t - time_offset) + translation
+```
 
-2. **Rotation (3 parameters)**:
-   - `rot_x`: Rotation around X-axis (radians)
-   - `rot_y`: Rotation around Y-axis (radians)
-   - `rot_z`: Rotation around Z-axis (radians)
+with these parameters (class `AlignmentTransform` of `data.py`):
 
-3. **Time shift (1 parameter)**:
-   - `t_shift`: Time offset between systems (seconds)
+- `time_offset`: Time offset between the two systems (seconds)
+- `rotation`: Rotation angles `(rx, ry, rz)` in radians about the fixed X, Y and Z axes, applied in that order (`R = Rz @ Ry @ Rx`)
+- `translation`: Translation `(tx, ty, tz)` in mm
+
+The gantry positions are interpolated at the times of the OptiTrack samples. For a given time offset, the rotation and the translation that minimize the mean squared distance between the gantry and the aligned OptiTrack positions are computed with the Kabsch algorithm. The time offset is found with a numerical minimization of that error (Brent's method of `scipy.optimize.minimize_scalar`). This minimization is local, so it must start close to the real offset (see `init_time_offset` in the configuration).
 
 ## Usage
 
@@ -33,319 +32,120 @@ The alignment uses up to 7 parameters to transform the OptiTrack coordinate syst
 
 After extracting `GANTRY_MEASUREMENTS.zip` and `OPTITRACK_MEASUREMENTS_CSV.zip` with the downloader, run `bash align_captures.sh` from this directory to align the seven moving takes. It writes JSON files to `alignment_results/`, which are read by the relative-position and ground-truth scripts. Set `ROBOLOC_G_DATA_DIR` if the archives were downloaded elsewhere. Running it overwrites the JSON files already tracked in that directory.
 
-### Basic Usage
+### Single take
 
 ```bash
-python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment alignment_params.npy
-```
-
-### With JSON Output (Full Precision)
-
-```bash
-python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment alignment_params.npy --alignment-json alignment_params.json
-```
-
-### With Fixed Time Shift
-
-```bash
-python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment alignment_params.npy --fix-time-shift -8.5
-```
-
-### With Maximum Rotation Constraint
-
-```bash
-python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment alignment_params.npy --max-rotation 10.0
-```
-
-### Combined Constraints
-
-```bash
-python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment alignment_params.npy --fix-time-shift -8.5 --max-rotation 5.0
-```
-
-### All Options
-
-```bash
-python run_alignment.py \
-    --gantry take_gantry.csv \
-    --optitrack take_optitrack.csv \
-    --alignment alignment_params.npy \
-    --alignment-json alignment_params.json \
-    --fix-time-shift -8.5 \
-    --max-rotation 10.0 \
-    --alignment-init alignment_init.json
+python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv --alignment-json alignment_params.json
 ```
 
 ### Options
 
 - `--gantry`: Path to CSV file with gantry movement data
-- `--optitrack`: Path to CSV file with OptiTrack movement data  
-- `--alignment`: Path to save/load alignment parameters file (.npy format)
-- `--alignment-json`: Path to save alignment parameters in JSON format with full precision
-- `--fix-time-shift`: Fix time shift to this value (seconds) instead of optimizing it
-- `--max-rotation`: Maximum allowed rotation in degrees (applies to all three axes)
-- `--alignment-init`: Path to initial alignment parameters file (default: alignment_init.json)
+- `--optitrack`: Path to CSV file with OptiTrack movement data
+- `--alignment-json`: Path to save the alignment in JSON format. If not given, the results are only printed
+- `--config`: Path to the alignment configuration file (default: `config.json` in this directory)
 
-## New Features
-
-### Fixed Time Shift
-
-When you know the approximate time offset between systems, you can fix the time shift parameter:
-
-```bash
---fix-time-shift -8.5
-```
-
-**Benefits:**
-- Reduces optimization to 6 parameters (faster computation)
-- Prevents time shift from compensating for spatial misalignments
-- Useful when time synchronization is known or measured independently
-- More stable optimization when spatial alignment is the primary concern
-
-**When to use:**
-- Time offset is known from external synchronization
-- Previous alignment runs suggest consistent time shift
-- Want to isolate spatial alignment issues
-- Optimization is unstable with full 7-parameter search
-
-### Maximum Rotation Constraint
-
-Limit the maximum allowed rotation angles during optimization:
-
-```bash
---max-rotation 10.0  # Maximum ±10 degrees on all axes
-```
-
-**Benefits:**
-- Prevents unrealistic rotation solutions
-- Improves optimization stability
-- Faster convergence when coordinate systems are nearly aligned
-- Avoids local minima with large rotations
-
-**When to use:**
-- Coordinate systems are known to be roughly aligned
-- Physical setup constrains possible rotations
-- Previous alignments show small rotation requirements
-- Want to prevent optimization from finding unrealistic solutions
-
-## Optimization Modes
-
-| Mode | Parameters Optimized | Use Case |
-|------|---------------------|----------|
-| **Standard** | 7 (translation + rotation + time) | Full automatic alignment |
-| **Fixed Time** | 6 (translation + rotation) | Known time offset |
-| **Constrained Rotation** | 7 (with rotation bounds) | Nearly aligned systems |
-| **Combined** | 6 (with rotation bounds) | Known time + nearly aligned |
-
-## Output Formats
-
-The program can save alignment parameters in two formats:
-
-### 1. NumPy Binary Format (.npy)
-- Compact binary storage
-- Fast loading in Python
-- Used for computational processing
-
-### 2. JSON Format (.json)
-- Human-readable text format
-- Full numeric precision preserved
-- Includes metadata and structured organization
-- Easy to parse in any programming language
-
-## JSON Output Structure
-
-The JSON output includes comprehensive metadata and structured parameter organization:
+### Configuration
 
 ```json
 {
-  "metadata": {
-    "timestamp": "2024-06-30T20:30:45.123456",
-    "program": "run_alignment.py",
-    "description": "Gantry-OptiTrack alignment parameters (translation and rotation only)",
-    "input_files": {
-      "gantry": "take_gantry.csv",
-      "optitrack": "take_optitrack.csv"
+  "alignment": {
+    "init_time_offset": 0,
+    "minimize_options": {
+      "method": "brent",
+      "tolerance": 1e-9,
+      "display": true
     }
   },
-  "alignment_parameters": {
-    "translation": {
-      "x_shift_mm": 2941.201289924567,
-      "y_shift_mm": 2284.736949332145,
-      "z_shift_mm": -2465.873819741234
-    },
-    "rotation": {
-      "x_rotation_rad": 0.002016457502345,
-      "y_rotation_rad": 0.001556375043278,
-      "z_rotation_rad": -0.096578525511234,
-      "x_rotation_deg": 0.115534500234567,
-      "y_rotation_deg": 0.089173720987654,
-      "z_rotation_deg": -5.533541901234567
-    },
-    "time_shift": {
-      "t_shift_seconds": -8.708000000141173
-    }
-  },
-  "results": {
-    "final_mse_error": 517.371090216155,
-    "parameter_count": 7,
-    "raw_parameters_array": [2941.201289924567, 2284.736949332145, -2465.873819741234, 0.002016457502345, 0.001556375043278, -0.096578525511234, -8.708000000141173]
+  "skip_samples": {
+    "enabled": true,
+    "ranges": [
+      [0, 719]
+    ]
   }
 }
 ```
 
-## Testing
+- `alignment`: Settings of the fit, as in the configuration of `run_calibration.py`. `init_time_offset` is the time offset in seconds where the search starts
+- `skip_samples`: Ranges of OptiTrack samples (first and last index) that are not used to fit the alignment
 
-Use the provided test script to verify the alignment functionality:
+The configuration specifies to skip the first 6 s of each take (720 samples at 120 Hz). The gantry log of every take has an interval of about 1 s without positions at the start of the measurements, between 0.6 s and 5 s after the start of the OptiTrack take. The gantry positions interpolated across it do not follow the movement of the platform, and the error there reaches tens of millimeters.
 
-```bash
-# Test with circle dataset (default) - includes JSON output
-python test_alignment.py
+## JSON Output Structure
 
-# Test all scenarios with specific dataset
-python test_alignment.py random1
-
-# Show help and available options
-python test_alignment.py help
+```json
+{
+  "metadata": {
+    "timestamp": "2026-10-10T18:42:06.944101",
+    "program": "run_alignment.py",
+    "description": "Gantry-OptiTrack alignment parameters",
+    "input_files": {
+      "gantry": "random2_gantry.csv",
+      "optitrack": "random2_optitrack.csv"
+    }
+  },
+  "alignment_parameters": {
+    "time_offset": 0.017593516824074437,
+    "rotation": [
+      0.011812899916662012,
+      -0.0035694244729991276,
+      -1.6512779529338717
+    ],
+    "translation": [
+      2460.2416136643433,
+      2448.9413271020803,
+      -2445.5794544083165
+    ]
+  },
+  "results": {
+    "mean_distance_error": 3.099733642296836,
+    "mean_square_error": 11.099323013719191,
+    "input_samples_used": 18491
+  }
+}
 ```
 
-**Test scenarios include:**
-1. **Standard alignment** - Optimize all 7 parameters
-2. **Fixed time shift** - Optimize 6 parameters with fixed time
-3. **Maximum rotation constraint** - Limit rotation angles
-4. **Combined constraints** - Fixed time + constrained rotation
+- `alignment_parameters`: The alignment, with the fields of `AlignmentTransform`
+- `mean_distance_error`: Mean distance between the gantry and the aligned OptiTrack positions, in mm
+- `mean_square_error`: Mean squared distance between the same positions, in mm^2
+- `input_samples_used`: Number of samples used to fit the alignment
+
+## Testing
+
+`test_alignment.py` runs the alignment on a take of the dataset and shows the contents of the JSON file that it writes:
+
+```bash
+# Test with circle dataset (default)
+python test_alignment.py
+
+# Test with specific dataset
+python test_alignment.py random1
+```
 
 Available test datasets: `circle`, `random1`, `random2`, `zigzag1`, `zigzag2`, `zigzag3`, `zigzag4`
 
-## Differences from Full Calibration
-
-| Feature | `run_alignment.py` | `run_calibration.py` |
-|---------|-------------------|----------------------|
-| Parameters | 6-7 (translation, rotation, time) | 7 alignment + those of the correction model |
-| Transformations | Linear (rigid body) | Nonlinear (polynomial correction) |
-| Computation Time | Fast | Slower |
-| Accuracy | Good for basic alignment | Higher precision |
-| Use Case | Initial alignment, quick setup | Final precision calibration |
-| Output Formats | .npy + .json | .json |
-| Constraints | Time shift, rotation bounds | None |
-
-## Mathematical Model
-
-### Alignment Transformations
-
-The alignment applies the following transformations in order:
-
-1. **Translation**: `pos' = pos + [x_shift, y_shift, z_shift]`
-2. **Rotation around X**: `pos' = R_x(rot_x) * pos'`
-3. **Rotation around Y**: `pos' = R_y(rot_y) * pos'`
-4. **Rotation around Z**: `pos' = R_z(rot_z) * pos'`
-5. **Time shift**: `time' = time + t_shift`
-
-### Optimization Constraints
-
-- **Translation bounds**: Unlimited (no constraints)
-- **Rotation bounds**: 
-  - Default: ±π/32 radians around initial guess
-  - With `--max-rotation N`: ±N degrees from zero
-- **Time shift**: 
-  - Default: Optimized as free parameter
-  - With `--fix-time-shift T`: Fixed to T seconds
-
-### Full Calibration Model (for reference)
-
-The full calibration uses: `pos_corrected = c + A_1 * pos_gantry + A_2 * pos_gantry² + ... + A_n * pos_gantry^n`
-
-Where:
-- `A_k`: 3×3 matrix of the terms of order k (the powers are taken element by element)
-- `c`: 3×1 offset vector
-
-See the README of `calibration/src/` in the linuxcnc_gantry_robot repository.
-
 ## Output
 
-The program outputs:
-- Alignment parameters saved to `.npy` file (binary format)
-- Alignment parameters saved to `.json` file (text format with metadata) - optional
-- Summary of results including:
-  - Translation values (x, y, z)
-  - Rotation values in radians and degrees
-  - Time shift in seconds
-  - Final alignment error (MSE)
-  - Optimization information (parameter count, constraints applied)
+The program prints the time offset, the rotation, the translation, the two errors and the number of samples, and saves them to the JSON file if requested.
 
-## Example Output
-
-### Standard Alignment (7 parameters)
 ```
 ============================================================
 ALIGNMENT RESULTS
 ============================================================
-Translation (x, y, z): [2941.20, 2284.74, -2465.87]
-Rotation (x, y, z) [rad]: [0.002, 0.002, -0.097]
-Rotation (x, y, z) [deg]: [0.12, 0.09, -5.53]
-Time shift [s]: -8.708
-Final alignment error (MSE): 517.371090
+Time offset [s]: 0.017593516824074437
+Rotation (x, y, z) [rad]: (0.011812899916662012, -0.0035694244729991276, -1.6512779529338717)
+Translation (x, y, z) [mm]: (2460.2416136643433, 2448.9413271020803, -2445.5794544083165)
+Mean distance error [mm]: 3.099734
+Mean square error [mm^2]: 11.099323
+Input samples used: 18491
 ============================================================
-Optimizing 7 parameters: translation(3) + rotation(3) + time_shift(1)
-Alignment parameters saved to: alignment_params.npy
-Alignment parameters saved to JSON: alignment_params.json
 ```
-
-### Fixed Time Shift (6 parameters)
-```
-============================================================
-ALIGNMENT RESULTS
-============================================================
-Translation (x, y, z): [2938.45, 2281.12, -2467.23]
-Rotation (x, y, z) [rad]: [0.003, 0.001, -0.095]
-Rotation (x, y, z) [deg]: [0.17, 0.06, -5.44]
-Time shift [s]: -8.500 (fixed)
-Final alignment error (MSE): 518.123456
-============================================================
-Optimizing 6 parameters: translation(3) + rotation(3)
-Time shift fixed to: -8.5 seconds
-```
-
-## When to Use Alignment vs. Full Calibration
-
-### Use Alignment Only When:
-- Quick setup and testing
-- Basic coordinate system alignment is sufficient
-- Fast computation is required
-- Initial assessment of data quality
-- Working with well-calibrated systems
-- Need human-readable parameter files (JSON)
-- Want to apply constraints (fixed time, rotation limits)
-
-### Use Full Calibration When:
-- Maximum precision is required
-- System has nonlinear distortions
-- Final production/research setup
-- Detailed error analysis is needed
-- Time is not a constraint
-
-## Integration and Data Exchange
-
-The JSON output format makes it easy to:
-- Import parameters into other software/languages
-- Store results in databases
-- Generate reports and documentation
-- Share results with collaborators
-- Archive experimental configurations
-- Debug and validate alignment processes
 
 ## Troubleshooting
 
-### Optimization Not Converging
-- Try `--max-rotation` with smaller values (e.g., 5-15 degrees)
-- Use `--fix-time-shift` if time offset is approximately known
-- Check initial parameters in `alignment_init.json`
-
-### Unrealistic Rotation Values
-- Use `--max-rotation` to constrain rotation angles
-- Verify coordinate system conventions match expectations
-- Check input data quality and synchronization
-
-### Time Shift Issues
-- Use `--fix-time-shift` with externally measured offset
+### Time offset far from the expected value
+- The search of the time offset is local. Set `init_time_offset` in the configuration to an approximate value of the offset
 - Verify timestamp formats and time base consistency
-- Check for clock drift or synchronization problems
+
+### Insufficient data overlap
+- The gantry and OptiTrack records must overlap in time. Check the capture start time of the OptiTrack file and the timestamps of the gantry file

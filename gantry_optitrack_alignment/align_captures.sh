@@ -13,8 +13,6 @@ OUTPUT_DIR="$SCRIPT_DIR/alignment_results"
 mkdir -p "$OUTPUT_DIR"
 
 capture_names=("circle" "random1" "random2" "zigzag1" "zigzag2" "zigzag3" "zigzag4")
-fixed_time_shift="${FIXED_TIME_SHIFT:-}"
-max_rotation="${MAX_ROTATION:-180}"
 
 for capture_name in "${capture_names[@]}"; do
     gantry_file="$GANTRY_DIR/${capture_name}_gantry.csv"
@@ -24,18 +22,9 @@ for capture_name in "${capture_names[@]}"; do
         exit 1
     fi
 
-    command=(
-        python3 "$SCRIPT_DIR/run_alignment.py"
-        --gantry "$gantry_file"
-        --optitrack "$optitrack_file"
-        --alignment-json "$OUTPUT_DIR/${capture_name}_alignment.json"
-        --alignment-init "$SCRIPT_DIR/alignment_init.json"
-        --max-rotation "$max_rotation"
-    )
-    if [[ -n "$fixed_time_shift" ]]; then
-        command+=(--fix-time-shift "$fixed_time_shift")
-    fi
-
     echo "Aligning ${capture_name}"
-    "${command[@]}"
+    python3 "$SCRIPT_DIR/run_alignment.py" \
+        --gantry "$gantry_file" \
+        --optitrack "$optitrack_file" \
+        --alignment-json "$OUTPUT_DIR/${capture_name}_alignment.json"
 done

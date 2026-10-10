@@ -46,7 +46,7 @@ The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CS
 
 - ground truth (`GROUND_TRUTH/`, `GROUND_TRUTH_CORRECTED/`): Unix time in seconds, 10 Hz;
 - sensor CSVs: Unix time in nanoseconds (`timestamp` column), on the same NTP time base;
-- OptiTrack CSVs: seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid), plus the offset of the OptiTrack clock: +16.1 ms as documented (estimated on `random2`), or the per-take value of `gantry_optitrack_alignment/alignment_results/` (9.5 to 17.2 ms).
+- OptiTrack CSVs: seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid), plus the offset of the OptiTrack clock: +17.6 ms as documented (estimated on `random2`), or the per-take value of `gantry_optitrack_alignment/alignment_results/` (7.2 to 17.6 ms).
 
 Units as stored: UWB `range` in millimetres, FTM `dist_est` in metres, positions in millimetres.
 

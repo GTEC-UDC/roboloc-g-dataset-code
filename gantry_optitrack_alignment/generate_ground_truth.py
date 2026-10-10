@@ -20,12 +20,10 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
-from coordinates_utils import (
-    TransformRotate,
-    TransformShiftXYZ,
-    coord_transform,
-)
+from data import AlignmentTransform
+from scipy.spatial.transform import Rotation
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 DATA_DIR = (
@@ -102,25 +100,26 @@ def load_relative_positions_gantry(json_file: str) -> dict:
     return relative_positions
 
 
-def load_alignment_parameters(json_file: str) -> tuple[dict, float]:
+def load_alignment(json_file: str) -> AlignmentTransform:
     """
-    Load alignment parameters from JSON file.
+    Load the alignment from JSON file.
 
     Args:
         json_file: Path to alignment JSON file
 
     Returns:
-        Tuple of (alignment_parameters, time_shift_seconds)
+        Alignment of the OptiTrack positions with the gantry positions
     """
     logger.info(f"Loading alignment parameters: {json_file}")
     with open(json_file, "r") as f:
         alignment_data = json.load(f)
 
-    alignment_params = alignment_data["alignment_parameters"]
-    time_shift = alignment_params["time_shift"]["t_shift_seconds"]
+    alignment = AlignmentTransform.model_validate(
+        alignment_data["alignment_parameters"]
+    )
 
-    logger.info(f"Time shift: {time_shift:.6f} seconds")
-    return alignment_params, time_shift
+    logger.info(f"Time shift: {alignment.time_offset:.6f} seconds")
+    return alignment
 
 
 def calculate_absolute_positions_gantry(
@@ -157,17 +156,19 @@ def calculate_absolute_positions_gantry(
 
 
 def transform_to_optitrack_coordinates(
-    gantry_df: pd.DataFrame, alignment_params: dict, apply_time_shift: bool = False
+    gantry_df: pd.DataFrame,
+    alignment: AlignmentTransform,
+    apply_time_shift: bool = False,
 ) -> pd.DataFrame:
     """
     Transform gantry coordinates to OptiTrack coordinates using inverse alignment.
 
-    The alignment parameters are designed to transform OptiTrack -> Gantry.
+    The alignment transforms OptiTrack -> Gantry.
     To go from Gantry -> OptiTrack, we need to apply the inverse transformation.
 
     Args:
         gantry_df: DataFrame with positions in gantry coordinates
-        alignment_params: Alignment parameters for coordinate transformation
+        alignment: Alignment of the OptiTrack positions with the gantry positions
         apply_time_shift: Whether to apply time shift to output (default: False)
 
     Returns:
@@ -181,59 +182,25 @@ def transform_to_optitrack_coordinates(
     object_cols = [col for col in gantry_df.columns if col != "time"]
     object_names = list({col.split(".")[0] for col in object_cols})
 
-    # Extract alignment parameters
-    x_shift = alignment_params["translation"]["x_shift_mm"]
-    y_shift = alignment_params["translation"]["y_shift_mm"]
-    z_shift = alignment_params["translation"]["z_shift_mm"]
-
-    x_rot = alignment_params["rotation"]["x_rotation_rad"]
-    y_rot = alignment_params["rotation"]["y_rotation_rad"]
-    z_rot = alignment_params["rotation"]["z_rotation_rad"]
+    rotation = Rotation.from_euler("xyz", alignment.rotation)
+    translation = np.asarray(alignment.translation)
 
     # Transform each object's coordinates using INVERSE alignment
-    # The original transformation is: OptiTrack -> Gantry
-    # We need: Gantry -> OptiTrack (inverse)
+    # The alignment is: pos_gantry = R @ pos_optitrack + translation
+    # We need: pos_optitrack = R.T @ (pos_gantry - translation)
     # NOTE: We do NOT apply time shift as a coordinate transformation since it uses
     # interpolation and can create NaN values. Time shift is handled separately.
     for obj_name in object_names:
-        x_col = f"{obj_name}.X"
-        y_col = f"{obj_name}.Y"
-        z_col = f"{obj_name}.Z"
+        cols = [f"{obj_name}.{axis}" for axis in "XYZ"]
 
-        if all(col in gantry_df.columns for col in [x_col, y_col, z_col]):
-            # Create temporary DataFrame for this object (without time shift transformation)
-            obj_df = pd.DataFrame(
-                {
-                    "time": gantry_df["time"],
-                    "x": gantry_df[x_col],
-                    "y": gantry_df[y_col],
-                    "z": gantry_df[z_col],
-                }
+        if all(col in gantry_df.columns for col in cols):
+            result_df[cols] = rotation.apply(
+                gantry_df[cols].to_numpy() - translation, inverse=True
             )
-
-            # Apply INVERSE coordinate transformations only (no time shift here)
-            # Original order: Translate -> Rotate X -> Rotate Y -> Rotate Z -> Time shift
-            # Inverse order: -Rotate Z -> -Rotate Y -> -Rotate X -> -Translate
-            transformed_df = coord_transform(
-                obj_df,
-                [
-                    TransformRotate("z", -z_rot),  # Reverse Z rotation
-                    TransformRotate("y", -y_rot),  # Reverse Y rotation
-                    TransformRotate("x", -x_rot),  # Reverse X rotation
-                    TransformShiftXYZ(
-                        -x_shift, -y_shift, -z_shift
-                    ),  # Reverse translation
-                ],
-            )
-
-            # Update result DataFrame with transformed coordinates
-            result_df[x_col] = transformed_df["x"]
-            result_df[y_col] = transformed_df["y"]
-            result_df[z_col] = transformed_df["z"]
 
     # Apply time shift only if requested
     if apply_time_shift:
-        time_shift = alignment_params["time_shift"]["t_shift_seconds"]
+        time_shift = alignment.time_offset
         result_df["time"] = result_df["time"] - time_shift
         logger.info(
             f"Applied time shift: -{time_shift:.6f} seconds (gantry -> OptiTrack timing)"
@@ -246,20 +213,20 @@ def transform_to_optitrack_coordinates(
 
 
 def apply_time_shift_to_gantry(
-    gantry_df: pd.DataFrame, alignment_params: dict
+    gantry_df: pd.DataFrame, alignment: AlignmentTransform
 ) -> pd.DataFrame:
     """
     Apply time shift to gantry DataFrame for consistent time indexing.
 
     Args:
         gantry_df: DataFrame with gantry coordinates
-        alignment_params: Alignment parameters containing time shift
+        alignment: Alignment containing the time shift
 
     Returns:
         DataFrame with time-shifted gantry coordinates
     """
     result_df = gantry_df.copy()
-    time_shift = alignment_params["time_shift"]["t_shift_seconds"]
+    time_shift = alignment.time_offset
     result_df["time"] = result_df["time"] - time_shift
     logger.info(
         f"Applied time shift to gantry coordinates: -{time_shift:.6f} seconds (gantry -> OptiTrack timing)"
@@ -342,7 +309,7 @@ def main():
         # Load input data
         gantry_df = load_gantry_trajectory(args.gantry_csv)
         relative_positions = load_relative_positions_gantry(args.relative_positions)
-        alignment_params, _ = load_alignment_parameters(args.alignment_json)
+        alignment = load_alignment(args.alignment_json)
 
         # Generate ground truth in gantry coordinates
         logger.info("Generating ground truth in gantry coordinates...")
@@ -354,7 +321,7 @@ def main():
         logger.info("Generating ground truth in OptiTrack coordinates...")
         optitrack_ground_truth = transform_to_optitrack_coordinates(
             gantry_ground_truth,
-            alignment_params,
+            alignment,
             apply_time_shift=args.apply_time_shift,
         )
 
@@ -364,7 +331,7 @@ def main():
                 "Applying time shift to gantry coordinates for consistent time indexing..."
             )
             gantry_ground_truth = apply_time_shift_to_gantry(
-                gantry_ground_truth, alignment_params
+                gantry_ground_truth, alignment
             )
 
         # Save output files

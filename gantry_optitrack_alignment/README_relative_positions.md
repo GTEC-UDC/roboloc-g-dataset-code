@@ -135,7 +135,9 @@ This ensures consistency with the alignment parameters, which are stored in mill
 - Python 3.x
 - pandas
 - numpy
-- Access to local `data` and `coordinates_utils` modules
+- scipy
+- pydantic
+- Access to the local `data` module
 
 ## Notes
 

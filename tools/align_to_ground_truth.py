@@ -49,7 +49,7 @@ def main() -> None:
     p.add_argument("--max-gap", type=float, default=rio.MAX_GT_GAP_S,
                    help="largest ground-truth interval interpolated across, s (default: %(default)s)")
     p.add_argument("--per-take-shift", action="store_true",
-                   help="OptiTrack only: use the per-take clock offset instead of the documented +16.1 ms")
+                   help="OptiTrack only: use the per-take clock offset instead of the documented +17.6 ms")
     p.add_argument("-o", "--output", type=Path, help="output CSV (default: <take>_<modality>_gt.csv)")
     args = p.parse_args()
 
