@@ -7,11 +7,11 @@ and bring every stream to the time base of the ground truth:
   positions in millimetres, 10 Hz.
 * Sensor CSVs (SENSORS_MEASUREMENTS_CSV/): Unix time in nanoseconds in the
   ``timestamp`` column, already on the NTP time base of the ground truth.
-* OptiTrack CSVs (OPTITRACK_MEASUREMENTS_CSV/): seconds from the capture start
-  written in the file header, in the local time of the OptiTrack PC
-  (Europe/Madrid), plus a constant offset of the OptiTrack clock (+17.6 ms in
-  the reference take random2; the per-take estimates are in
-  gantry_optitrack_alignment/alignment_results/).
+
+The OptiTrack CSVs (OPTITRACK_MEASUREMENTS_CSV/) are loaded with data.py of
+gantry_optitrack_alignment, and brought to the time base and the coordinates
+of the ground truth with the alignments of its alignment_results/ directory
+(see align_to_ground_truth.py).
 
 ``interpolate_ground_truth`` interpolates the reference at arbitrary times and
 flags the samples that fall outside it or inside a gap of the gantry log (each
@@ -19,11 +19,8 @@ take has one gap of about 1 s at the onset of the first movement, where
 interpolation does not follow the real motion).
 """
 
-import json
 import os
-from datetime import datetime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import numpy as np
 import numpy.typing as npt
@@ -39,7 +36,6 @@ DATA_DIR = (
     .expanduser()
     .resolve()
 )
-ALIGNMENT_DIR = REPO_DIR / "gantry_optitrack_alignment" / "alignment_results"
 
 TAKES = [
     "circle",
@@ -53,10 +49,6 @@ TAKES = [
 ]
 DYNAMIC_TAKES = TAKES[:-1]
 BODIES = ["Grua", "UWB_tag", "FTM_tag", "Feet"]
-
-# Offset of the OptiTrack clock documented with the dataset (random2 take), s
-OPTITRACK_TIME_SHIFT_S = 0.017593516824074437
-OPTITRACK_TZ = ZoneInfo("Europe/Madrid")
 
 # Largest interval between ground-truth samples over which interpolation is
 # trusted. The gantry log is written at 10 Hz (intervals up to 0.121 s).
@@ -182,9 +174,9 @@ def interpolate_ground_truth(
     interval = gt_time[next_sample] - gt_time[next_sample - 1]
     at_rest = np.all(gt_values[next_sample] == gt_values[next_sample - 1], axis=1)
 
-    in_record = (time >= gt_time[0]) & (time <= gt_time[-1])
+    # The values outside the ground-truth record are NaN
     has_value = ~np.isnan(values).any(axis=1)
-    valid = in_record & ((interval <= max_gap) | at_rest) & has_value
+    valid = has_value & ((interval <= max_gap) | at_rest)
     return values, valid
 
 
@@ -280,68 +272,3 @@ def load_radar(take: str, sensor: str, kind: str = "radar_scan") -> pd.DataFrame
     df = pd.read_csv(sensor_csv_path(take, sensor, f"{kind}.csv"))
     df.insert(0, "time", df.pop("timestamp").to_numpy() / 1e9)
     return df
-
-
-# ---------------------------------------------------------------------------
-# OptiTrack
-# ---------------------------------------------------------------------------
-
-
-def optitrack_time_shift(take: str, per_take: bool = False) -> float:
-    """Offset in seconds to add to OptiTrack times to reach the ground-truth time base.
-
-    Args:
-        take (str): Name of the take.
-        per_take (bool): Use the offset estimated on the take, instead of the
-            one documented with the dataset.
-    """
-    if not per_take:
-        return OPTITRACK_TIME_SHIFT_S
-    with open(ALIGNMENT_DIR / f"{take}_alignment.json") as f:
-        return json.load(f)["alignment_parameters"]["time_offset"]
-
-
-def optitrack_start_time(path: Path) -> float:
-    """Unix time of the capture start written in the OptiTrack CSV header.
-
-    Motive writes a 12-hour clock without AM/PM; the take name carries it.
-    """
-    with open(path) as f:
-        items = f.readline().strip().split(",")
-    metadata = dict(zip(items[::2], items[1::2]))
-    am_pm = "PM" if metadata["Take Name"].strip().endswith("PM") else "AM"
-    start = datetime.strptime(  # noqa: DTZ007
-        f"{metadata['Capture Start Time'].strip()} {am_pm}", "%Y-%m-%d %I.%M.%S.%f %p"
-    )
-    return start.replace(tzinfo=OPTITRACK_TZ).timestamp()
-
-
-def load_optitrack(
-    take: str, body: str = "Grua", per_take_shift: bool = False
-) -> pd.DataFrame:
-    """Load the OptiTrack track of one rigid body, on the ground-truth time base.
-
-    Args:
-        take (str): Name of the take.
-        body (str): Name of the rigid body.
-        per_take_shift (bool): Use the clock offset estimated on the take,
-            instead of the one documented with the dataset.
-
-    Returns:
-        pd.DataFrame: One row per frame, with the columns time (Unix seconds),
-            X, Y, Z (position in OptiTrack coordinates, mm) and qX, qY, qZ, qW
-            (orientation quaternion).
-    """
-    path = DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{take}_optitrack.csv"
-    df = pd.read_csv(path, header=[1, 2, 4, 5])
-    capture_time = df.iloc[:, 1].to_numpy(dtype=float)
-    time_shift = optitrack_time_shift(take, per_take_shift)
-
-    track = pd.DataFrame(
-        {"time": optitrack_start_time(path) + capture_time + time_shift}
-    )
-    for axis in "XYZ":
-        track[axis] = df[("Rigid Body", body, "Position", axis)].to_numpy()
-    for axis in "XYZW":
-        track[f"q{axis}"] = df[("Rigid Body", body, "Rotation", axis)].to_numpy()
-    return track

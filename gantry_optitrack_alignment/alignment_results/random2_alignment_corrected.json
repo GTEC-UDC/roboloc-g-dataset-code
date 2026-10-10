@@ -1,24 +1,24 @@
 {
   "metadata": {
-    "timestamp": "2026-10-10T18:42:59.508852",
+    "timestamp": "2026-10-10T20:27:05.992971",
     "program": "generate_corrected_ground_truth.py",
     "description": "Gantry-OptiTrack alignment fitted against the CORRECTED platform positions of the random2 take"
   },
   "alignment_parameters": {
-    "time_offset": 0.016972698734616584,
+    "time_offset": 0.0169733543543181,
     "rotation": [
-      0.011641773228274754,
-      -0.0036020486305345933,
-      -1.6513943722035158
+      0.011641773224731367,
+      -0.0036020486325525347,
+      -1.6513943655600887
     ],
     "translation": [
-      2461.769375262413,
-      2448.4606112070633,
-      -2446.8019674569355
+      2461.7693830493517,
+      2448.4606063893198,
+      -2446.801967452812
     ]
   },
   "results": {
-    "rms_error": 1.8858396936694037,
+    "rms_error": 1.8858396939342332,
     "input_samples_used": 18489
   }
 }

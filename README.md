@@ -42,20 +42,21 @@ The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CS
 
 ### Time alignment with the ground truth
 
-`roboloc_io.py` loads every stream and brings its timestamps to the time base of the ground truth:
+`roboloc_io.py` loads the ground truth and the sensor streams on the time base of the ground truth:
 
 - ground truth (`GROUND_TRUTH/`, `GROUND_TRUTH_CORRECTED/`): Unix time in seconds, 10 Hz;
-- sensor CSVs: Unix time in nanoseconds (`timestamp` column), on the same NTP time base;
-- OptiTrack CSVs: seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid), plus the offset of the OptiTrack clock: +17.6 ms as documented (estimated on `random2`), or the per-take value of `gantry_optitrack_alignment/alignment_results/` (7.2 to 17.6 ms).
+- sensor CSVs: Unix time in nanoseconds (`timestamp` column), on the same NTP time base.
+
+The OptiTrack CSVs give seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid). They are loaded with `gantry_optitrack_alignment/data.py`, and brought to the time base and the coordinates of the ground truth with the alignment of `gantry_optitrack_alignment/alignment_results/`: the one of `random2` (clock offset of +17.6 ms), or the one of each take (7.2 to 17.6 ms).
 
 Units as stored: UWB `range` in millimetres, FTM `dist_est` in metres, positions in millimetres.
 
-`align_to_ground_truth.py` writes, for every sample of a stream, the ground-truth position of the relevant body interpolated at the sample time, a `gt_valid` flag, and for UWB and FTM the reference range to the anchor and the ranging error:
+`align_to_ground_truth.py` writes, for every sample of a stream, the ground-truth position of the relevant body interpolated at the sample time, a `gt_valid` flag, for UWB and FTM the reference range to the anchor and the ranging error, and for OptiTrack the distance of its position to the ground truth:
 
 ```sh
 python3 tools/align_to_ground_truth.py uwb circle -o circle_uwb_gt.csv
 python3 tools/align_to_ground_truth.py ftm random2 --gt corrected
-python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-take-shift
+python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-take-alignment
 ```
 
 `gt_valid` is false outside the ground-truth record and inside gaps of the gantry log longer than 0.25 s while the platform moves. Every take has one such gap, of about 1 s, at the onset of the first movement; the reference interpolated across it can be off by tens of millimetres.

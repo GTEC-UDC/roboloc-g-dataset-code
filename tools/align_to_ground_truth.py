@@ -4,13 +4,16 @@ For each sample of the chosen modality and take, the ground-truth position of
 the relevant body is linearly interpolated at the sample time and written next
 to it, together with a validity flag (see roboloc_io.interpolate_ground_truth).
 For UWB and Wi-Fi FTM the geometric reference range to the anchor and the
-ranging error are added as well.
+ranging error are added as well. The OptiTrack positions are brought to the
+time base and the coordinates of the ground truth with the alignment of the
+gantry_optitrack_alignment directory, and their distance to the ground truth
+is added.
 
 Examples:
     python3 tools/align_to_ground_truth.py uwb circle -o circle_uwb_gt.csv
     python3 tools/align_to_ground_truth.py ftm random2 --gt corrected
     python3 tools/align_to_ground_truth.py radar_isk1_cloud zigzag1 --body Feet
-    python3 tools/align_to_ground_truth.py optitrack random2 --body UWB_tag --per-take-shift
+    python3 tools/align_to_ground_truth.py optitrack random2 --body UWB_tag --per-take-alignment
 
 Interpolating at the sample time matters: at the 0.33 m/s of the dataset
 trajectories, taking the nearest 10 Hz ground-truth sample instead can shift
@@ -18,16 +21,30 @@ the reference by up to about 17 mm.
 """
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS_DIR = Path(__file__).resolve().parent
+ALIGNMENT_DIR = TOOLS_DIR.parent / "gantry_optitrack_alignment"
+
+sys.path.insert(0, str(TOOLS_DIR))
+sys.path.insert(0, str(ALIGNMENT_DIR))
 import roboloc_io as rio
+from data import (  # pyright: ignore[reportAttributeAccessIssue]
+    AlignmentTransform,
+    load_optitrack_data,
+    load_optitrack_metadata,
+)
+
+# Take whose alignment is used for all the takes of the dataset
+REFERENCE_TAKE = "random2"
 
 
 @dataclass(frozen=True)
@@ -63,6 +80,12 @@ MODALITIES = {
 RANGE_COLUMN = {"uwb": "range_m", "ftm": "dist_m"}
 
 
+def load_alignment(take: str) -> AlignmentTransform:
+    """Load the alignment of OptiTrack with the gantry fitted on a take."""
+    with open(ALIGNMENT_DIR / "alignment_results" / f"{take}_alignment.json") as f:
+        return AlignmentTransform.model_validate(json.load(f)["alignment_parameters"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -88,10 +111,10 @@ def main() -> None:
         "(default: %(default)s)",
     )
     parser.add_argument(
-        "--per-take-shift",
+        "--per-take-alignment",
         action="store_true",
-        help="OptiTrack only: use the per-take clock offset instead of the "
-        "documented +17.6 ms",
+        help="OptiTrack only: use the alignment fitted on the take instead of "
+        f"the one of the dataset ({REFERENCE_TAKE})",
     )
     parser.add_argument(
         "-o",
@@ -104,8 +127,23 @@ def main() -> None:
     # Load the samples of the stream
     if args.modality == "optitrack":
         body = args.body or "Grua"
-        samples = rio.load_optitrack(
-            args.take, body, per_take_shift=args.per_take_shift
+        alignment_take = args.take if args.per_take_alignment else REFERENCE_TAKE
+        alignment = load_alignment(alignment_take)
+
+        optitrack_file = (
+            rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{args.take}_optitrack.csv"
+        )
+        optitrack, _ = load_optitrack_data(optitrack_file, body)
+        metadata = load_optitrack_metadata(optitrack_file)
+
+        # Positions in gantry coordinates, at the times of the gantry clock
+        capture_time = optitrack["time"].to_numpy()
+        optitrack_xyz = optitrack[["RB.X", "RB.Y", "RB.Z"]].to_numpy()
+        optitrack_xyz = alignment.apply(capture_time, optitrack_xyz)
+
+        time = metadata["Capture Start Time"].timestamp() + capture_time
+        samples = pd.DataFrame(
+            np.column_stack((time, optitrack_xyz)), columns=["time", "X", "Y", "Z"]
         )
     else:
         modality = MODALITIES[args.modality]
@@ -129,6 +167,12 @@ def main() -> None:
         )
         measured_range = samples[RANGE_COLUMN[args.modality]]
         samples["range_error_m"] = measured_range - samples["ref_range_m"]
+
+    # Add the distance of the OptiTrack position to the ground truth
+    if args.modality == "optitrack":
+        samples["position_error_mm"] = np.linalg.norm(
+            samples[["X", "Y", "Z"]].to_numpy() - position_mm, axis=1
+        )
 
     output = args.output or Path(f"{args.take}_{args.modality}_gt.csv")
     samples.to_csv(output, index=False)

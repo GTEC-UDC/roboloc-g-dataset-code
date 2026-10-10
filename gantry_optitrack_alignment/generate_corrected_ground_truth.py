@@ -44,6 +44,8 @@ from data import (
     CorrectionModel,
     fit_rigid_transform,
     load_correction,
+    load_optitrack_data,
+    load_optitrack_metadata,
 )
 from scipy.optimize import minimize_scalar
 from scipy.spatial.transform import Rotation
@@ -70,7 +72,7 @@ MOBILE_ELEMENTS = ["UWB_tag", "FTM_tag", "Feet"]
 
 SKIP_INITIAL_S = 6.0  # s, first seconds of the take not used to fit the alignment
 DROPOUT_MM = 15.0  # mm, samples at this distance or more are tracking errors
-MAX_TIME_OFFSET_S = 0.02  # s, largest time offset of the search
+MAX_TIME_OFFSET_S = 0.05  # s, largest time offset of the search
 
 XYZ = ["X", "Y", "Z"]
 
@@ -90,7 +92,7 @@ class Alignment:
     with ``rotation @ position + translation``.
     """
 
-    time_offset: float  # s, added to the time shift of OptiTrack of the dataset
+    time_offset: float  # s, added to the OptiTrack times to reach the gantry ones
     rotation: FloatArray  # 3x3 rotation matrix
     translation: FloatArray  # mm, x, y, z
     rms: float  # mm, RMS distance between OptiTrack and the gantry
@@ -170,9 +172,15 @@ def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Ali
     minimization, and the rotation and the translation of each time offset are
     computed with the Kabsch algorithm (``fit_rigid_transform``).
     """
-    optitrack = rio.load_optitrack(take, GANTRY_BODY)
-    time = optitrack["time"].to_numpy()
-    optitrack_xyz = optitrack[XYZ].to_numpy()
+    optitrack_file = (
+        rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{take}_optitrack.csv"
+    )
+    optitrack, _ = load_optitrack_data(optitrack_file, GANTRY_BODY)
+    metadata = load_optitrack_metadata(optitrack_file)
+
+    # Unix time of the OptiTrack samples, by the clock of OptiTrack
+    time = metadata["Capture Start Time"].timestamp() + optitrack["time"].to_numpy()
+    optitrack_xyz = optitrack[["RB.X", "RB.Y", "RB.Z"]].to_numpy()
     gantry_cols = body_columns(GANTRY_BODY)
 
     has_position = ~np.isnan(optitrack_xyz).any(axis=1)
@@ -235,7 +243,7 @@ def fit_alignment(ground_truth: pd.DataFrame, take: str = ALIGNMENT_TAKE) -> Ali
 def save_alignment(alignment: Alignment) -> None:
     """Save the alignment in ALIGNMENT_FILE, in the format of random2_alignment.json."""
     alignment_transform = AlignmentTransform(
-        time_offset=rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset,
+        time_offset=alignment.time_offset,
         rotation=Rotation.from_matrix(alignment.rotation).as_euler("xyz").tolist(),
         translation=alignment.translation.tolist(),
     )
@@ -275,11 +283,10 @@ def main() -> None:
         corrected_ground_truth(ALIGNMENT_TAKE, model, region, offsets)
     )
     save_alignment(alignment)
-    time_shift = rio.OPTITRACK_TIME_SHIFT_S + alignment.time_offset
     print(
         f"alignment on random2 (corrected): RMS {alignment.rms:.2f} mm "
         f"over {alignment.num_samples} samples, "
-        f"clock offset {1e3 * time_shift:.2f} ms -> {ALIGNMENT_FILE.name}"
+        f"clock offset {1e3 * alignment.time_offset:.2f} ms -> {ALIGNMENT_FILE.name}"
     )
 
     gantry_cols = body_columns(GANTRY_BODY)
