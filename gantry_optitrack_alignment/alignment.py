@@ -15,7 +15,6 @@ from data import (
     AlignmentTransform,
     CalibrationAlignmentConfig,
     CorrectionModel,
-    SkipSamplesConfig,
     fit_alignment,
     interp_columns,
     load_gantry_data,
@@ -33,8 +32,6 @@ class AlignmentConfig(BaseModel):
     alignment: CalibrationAlignmentConfig = Field(
         default_factory=CalibrationAlignmentConfig
     )
-    # Ranges of OptiTrack samples that are not used to fit the alignment
-    skip_samples: SkipSamplesConfig = Field(default_factory=SkipSamplesConfig)
 
 
 def align_take(
@@ -47,8 +44,7 @@ def align_take(
 
     The gantry positions are interpolated at the times of the OptiTrack samples,
     and the alignment (time offset, rotation and translation) is fitted with
-    ``fit_alignment`` of data.py. The samples of ``config.skip_samples`` are
-    not used.
+    ``fit_alignment`` of data.py.
 
     Args:
         gantry_filename (str | Path): Path to the gantry data CSV file.
@@ -104,19 +100,6 @@ def align_take(
         df_gantry["time"].to_numpy() - capture_start_time,
         gantry_positions,
     )
-
-    # -------------------------------------------------------------------------
-    # Skip samples
-    #
-    # This step removes hand-picked ranges of samples by setting their gantry
-    # positions to NaN, which keeps them out of the alignment fit. The ranges
-    # are indices of the OptiTrack samples.
-    # -------------------------------------------------------------------------
-
-    if config.skip_samples.enabled:
-        for start, end in config.skip_samples.ranges:
-            logger.info("Skipping samples %d to %d", start, end)
-            g_xyz[start : end + 1] = np.nan
 
     overlap = ~np.isnan(g_xyz).any(axis=1) & ~np.isnan(o_xyz).any(axis=1)
     sample_count = int(overlap.sum())

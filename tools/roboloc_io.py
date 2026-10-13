@@ -13,10 +13,10 @@ gantry_optitrack_alignment, and brought to the time base and the coordinates
 of the ground truth with the alignments of its alignment_results/ directory
 (see align_to_ground_truth.py).
 
-``interpolate_ground_truth`` interpolates the reference at arbitrary times and
-flags the samples that fall outside it or inside a gap of the gantry log (each
-take has one gap of about 1 s at the onset of the first movement, where
-interpolation does not follow the real motion).
+The ground truth is interpolated at the times of the samples with
+``interp_columns`` of data.py, which gives NaN outside the ground-truth record.
+The record of a take in motion starts at the first sample of the gantry log,
+about 1 s after the platform starts to move.
 """
 
 import os
@@ -27,7 +27,6 @@ import numpy.typing as npt
 import pandas as pd
 
 FloatArray = npt.NDArray[np.float64]
-BoolArray = npt.NDArray[np.bool_]
 
 TOOLS_DIR = Path(__file__).resolve().parent
 REPO_DIR = TOOLS_DIR.parent
@@ -49,10 +48,6 @@ TAKES = [
 ]
 DYNAMIC_TAKES = TAKES[:-1]
 BODIES = ["Grua", "UWB_tag", "FTM_tag", "Feet"]
-
-# Largest interval between ground-truth samples over which interpolation is
-# trusted. The gantry log is written at 10 Hz (intervals up to 0.121 s).
-MAX_GT_GAP_S = 0.25
 
 # Fixed infrastructure in gantry coordinates, millimetres (dataset description,
 # table "Radio-based Sensor Infrastructure", given there in centimetres).
@@ -128,56 +123,6 @@ def load_ground_truth(
     else:
         raise ValueError(f"unknown ground-truth version: {version}")
     return pd.read_csv(path)
-
-
-def interpolate_ground_truth(
-    time: npt.ArrayLike,
-    ground_truth: pd.DataFrame,
-    columns: list[str],
-    max_gap: float = MAX_GT_GAP_S,
-) -> tuple[FloatArray, BoolArray]:
-    """Interpolate linearly columns of the ground truth at the given times.
-
-    A sample is not valid if it falls outside the ground-truth record, or
-    between two ground-truth samples more than ``max_gap`` seconds apart whose
-    positions differ. A longer interval with the platform at rest, as in the
-    static take, is kept.
-
-    Args:
-        time (ArrayLike): Times in Unix seconds, shape (N,).
-        ground_truth (pd.DataFrame): Ground truth of the take.
-        columns (list[str]): Columns of the ground truth to interpolate.
-        max_gap (float): Largest interval between ground-truth samples that is
-            interpolated across, in seconds.
-
-    Returns:
-        tuple[FloatArray, BoolArray]: A tuple containing:
-            - Interpolated values, shape (N, len(columns))
-            - Mask of the valid samples, shape (N,)
-    """
-    time = np.asarray(time, dtype=float)
-    gt_time = ground_truth["time"].to_numpy()
-    gt_values = ground_truth[columns].to_numpy(dtype=float)
-
-    values = np.column_stack(
-        [
-            np.interp(time, gt_time, gt_values[:, i], left=np.nan, right=np.nan)
-            for i in range(len(columns))
-        ]
-    )
-
-    # Each time falls between the ground-truth samples next_sample - 1 and
-    # next_sample
-    next_sample = np.clip(
-        np.searchsorted(gt_time, time, side="right"), 1, len(gt_time) - 1
-    )
-    interval = gt_time[next_sample] - gt_time[next_sample - 1]
-    at_rest = np.all(gt_values[next_sample] == gt_values[next_sample - 1], axis=1)
-
-    # The values outside the ground-truth record are NaN
-    has_value = ~np.isnan(values).any(axis=1)
-    valid = has_value & ((interval <= max_gap) | at_rest)
-    return values, valid
 
 
 def reference_range(positions_mm: npt.ArrayLike, anchor: str | list[str]) -> FloatArray:

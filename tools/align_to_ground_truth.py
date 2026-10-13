@@ -2,7 +2,7 @@
 
 For each sample of the chosen modality and take, the ground-truth position of
 the relevant body is linearly interpolated at the sample time and written next
-to it, together with a validity flag (see roboloc_io.interpolate_ground_truth).
+to it. The samples outside the ground-truth record get no position (NaN).
 For UWB and Wi-Fi FTM the geometric reference range to the anchor and the
 ranging error are added as well. The OptiTrack positions are brought to the
 time base and the coordinates of the ground truth with the alignment of the
@@ -38,6 +38,7 @@ sys.path.insert(0, str(ALIGNMENT_DIR))
 import roboloc_io as rio
 from alignment import load_alignment
 from data import (  # pyright: ignore[reportAttributeAccessIssue]
+    interp_columns,
     load_optitrack_data,
     load_optitrack_metadata,
 )
@@ -97,13 +98,6 @@ def main() -> None:
         help="ground-truth version (default: %(default)s)",
     )
     parser.add_argument(
-        "--max-gap",
-        type=float,
-        default=rio.MAX_GT_GAP_S,
-        help="largest ground-truth interval interpolated across, s "
-        "(default: %(default)s)",
-    )
-    parser.add_argument(
         "--per-take-alignment",
         action="store_true",
         help="OptiTrack only: use the alignment fitted on the take instead of "
@@ -148,12 +142,13 @@ def main() -> None:
     # Add the ground-truth position of the body at the time of each sample
     ground_truth = rio.load_ground_truth(args.take, version=args.gt, frame="gantry")
     columns = rio.body_columns(body)
-    position_mm, valid = rio.interpolate_ground_truth(
-        samples["time"].to_numpy(), ground_truth, columns, args.max_gap
+    position_mm = interp_columns(
+        samples["time"].to_numpy(),
+        ground_truth["time"].to_numpy(),
+        ground_truth[columns].to_numpy(),
     )
     for i, column in enumerate(columns):
         samples[f"gt.{column}"] = position_mm[:, i]
-    samples["gt_valid"] = valid
 
     # Add the reference range to the anchor and the ranging error
     if args.modality in RANGE_COLUMN:
@@ -172,11 +167,10 @@ def main() -> None:
     output = args.output or Path(f"{args.take}_{args.modality}_gt.csv")
     samples.to_csv(output, index=False)
 
-    num_valid = int(valid.sum())
+    num_in_record = int((~np.isnan(position_mm).any(axis=1)).sum())
     print(
-        f"{output}: {len(samples)} samples, {num_valid} with valid ground truth "
-        f"({len(samples) - num_valid} outside the record or in a gap longer than "
-        f"{args.max_gap} s)"
+        f"{output}: {len(samples)} samples, {num_in_record} inside the "
+        "ground-truth record"
     )
 
 

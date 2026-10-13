@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "timestamp": "2026-10-10T18:42:05.007535",
+    "timestamp": "2026-10-13T11:26:47.556525",
     "program": "run_alignment.py",
     "description": "Gantry-OptiTrack alignment parameters",
     "input_files": {
@@ -9,21 +9,21 @@
     }
   },
   "alignment_parameters": {
-    "time_offset": 0.015643825575113464,
+    "time_offset": 0.015431180346283253,
     "rotation": [
-      0.01104389918904447,
-      -0.0033471194075895827,
-      -1.6521056665827736
+      0.011112888084352068,
+      -0.0033684701069469636,
+      -1.6520497343577674
     ],
     "translation": [
-      2455.0523587627013,
-      2449.6916509492785,
-      -2445.161553524238
+      2455.242893834646,
+      2449.6957239459366,
+      -2445.0844776454337
     ]
   },
   "results": {
-    "mean_distance_error": 3.3190702304316284,
-    "mean_square_error": 13.374695041902978,
-    "input_samples_used": 10518
+    "mean_distance_error": 3.319132572233614,
+    "mean_square_error": 13.35836980572654,
+    "input_samples_used": 10921
   }
 }

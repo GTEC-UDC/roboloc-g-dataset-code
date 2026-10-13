@@ -18,9 +18,8 @@ Protocol (fixed before looking at the test takes):
       q = 0.1 m^2/s^3, 3-sigma innovation gate, started at the centre of the
       workspace with 2 m standard deviation.
 * Metric: horizontal distance between the estimate and the ground-truth tag
-  position interpolated at the measurement time, over the samples where the
-  ground truth is valid (roboloc_io.interpolate_ground_truth), pooled over
-  the test takes: MAE, RMSE, median, P95.
+  position interpolated at the measurement time, over the samples inside the
+  ground-truth record, pooled over the test takes: MAE, RMSE, median, P95.
 
 Run:
     python3 tools/baseline_localization.py [--gt released|corrected] [--json out.json]
@@ -37,8 +36,11 @@ import numpy as np
 import numpy.typing as npt
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS_DIR))
+sys.path.insert(0, str(TOOLS_DIR.parent / "gantry_optitrack_alignment"))
 import roboloc_io as rio
+from data import interp_columns  # pyright: ignore[reportAttributeAccessIssue]
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -98,7 +100,7 @@ def load_ranges(take: str, technology: str, gt_version: str) -> pd.DataFrame:
             - range_m: measured range, m
             - technology: "uwb" or "ftm"
             - gt_x, gt_y, gt_z: ground-truth position of the tag, m
-            - gt_valid: whether the ground truth is valid at the time of the range
+            - gt_valid: whether the range is inside the ground-truth record
             - reference_range_m: distance from that position to the anchor, m
     """
     if technology == "uwb":
@@ -107,17 +109,17 @@ def load_ranges(take: str, technology: str, gt_version: str) -> pd.DataFrame:
         ranges = rio.load_ftm(take).rename(columns={"dist_m": "range_m"})
 
     ground_truth = rio.load_ground_truth(take, gt_version)
-    tag_position_mm, valid = rio.interpolate_ground_truth(
+    tag_position_mm = interp_columns(
         ranges["time"].to_numpy(),
-        ground_truth,
-        rio.body_columns(TAG_BODY[technology]),
+        ground_truth["time"].to_numpy(),
+        ground_truth[rio.body_columns(TAG_BODY[technology])].to_numpy(),
     )
 
     ranges["technology"] = technology
     ranges["gt_x"] = tag_position_mm[:, 0] / 1000
     ranges["gt_y"] = tag_position_mm[:, 1] / 1000
     ranges["gt_z"] = tag_position_mm[:, 2] / 1000
-    ranges["gt_valid"] = valid
+    ranges["gt_valid"] = ~np.isnan(tag_position_mm).any(axis=1)
     ranges["reference_range_m"] = rio.reference_range(
         tag_position_mm, list(ranges["anchor"])
     )

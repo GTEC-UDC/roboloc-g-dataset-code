@@ -56,27 +56,20 @@ python run_alignment.py --gantry take_gantry.csv --optitrack take_optitrack.csv 
       "tolerance": 1e-9,
       "display": true
     }
-  },
-  "skip_samples": {
-    "enabled": true,
-    "ranges": [
-      [0, 719]
-    ]
   }
 }
 ```
 
 - `alignment`: Settings of the fit, as in the configuration of `run_calibration.py`. `init_time_offset` is the time offset in seconds where the search starts
-- `skip_samples`: Ranges of OptiTrack samples (first and last index) that are not used to fit the alignment
 
-The configuration specifies to skip the first 6 s of each take (720 samples at 120 Hz). The gantry log of every take has an interval of about 1 s without positions at the start of the measurements, between 0.6 s and 5 s after the start of the OptiTrack take. The gantry positions interpolated across it do not follow the movement of the platform, and the error there reaches tens of millimeters.
+The alignment is fitted with all the OptiTrack samples inside the gantry log, which starts about 1 s after the platform starts to move.
 
 ## JSON Output Structure
 
 ```json
 {
   "metadata": {
-    "timestamp": "2026-10-10T18:42:06.944101",
+    "timestamp": "2026-10-13T11:26:50.854645",
     "program": "run_alignment.py",
     "description": "Gantry-OptiTrack alignment parameters",
     "input_files": {
@@ -85,22 +78,22 @@ The configuration specifies to skip the first 6 s of each take (720 samples at 1
     }
   },
   "alignment_parameters": {
-    "time_offset": 0.017593516824074437,
+    "time_offset": 0.01624807287138978,
     "rotation": [
-      0.011812899916662012,
-      -0.0035694244729991276,
-      -1.6512779529338717
+      0.011734656703600077,
+      -0.003612942436676869,
+      -1.6512956171140143
     ],
     "translation": [
-      2460.2416136643433,
-      2448.9413271020803,
-      -2445.5794544083165
+      2459.9736634675146,
+      2448.8967136687297,
+      -2445.4867109325046
     ]
   },
   "results": {
-    "mean_distance_error": 3.099733642296836,
-    "mean_square_error": 11.099323013719191,
-    "input_samples_used": 18491
+    "mean_distance_error": 3.150486874681789,
+    "mean_square_error": 11.59100740280555,
+    "input_samples_used": 18873
   }
 }
 ```
@@ -132,12 +125,12 @@ The program prints the time offset, the rotation, the translation, the two error
 ============================================================
 ALIGNMENT RESULTS
 ============================================================
-Time offset [s]: 0.017593516824074437
-Rotation (x, y, z) [rad]: (0.011812899916662012, -0.0035694244729991276, -1.6512779529338717)
-Translation (x, y, z) [mm]: (2460.2416136643433, 2448.9413271020803, -2445.5794544083165)
-Mean distance error [mm]: 3.099734
-Mean square error [mm^2]: 11.099323
-Input samples used: 18491
+Time offset [s]: 0.01624807287138978
+Rotation (x, y, z) [rad]: (0.011734656703600077, -0.003612942436676869, -1.6512956171140143)
+Translation (x, y, z) [mm]: (2459.9736634675146, 2448.8967136687297, -2445.4867109325046)
+Mean distance error [mm]: 3.150487
+Mean square error [mm^2]: 11.591007
+Input samples used: 18873
 ============================================================
 ```
 

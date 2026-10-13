@@ -9,7 +9,7 @@ exchange, dBm).
 Protocol: same split as baseline_localization.py (random2 for training, the
 other six dynamic takes for testing; the static take is left out because it
 holds a single position). Tag positions are the ground truth interpolated at
-the measurement times (only valid samples). Per anchor, three predictors:
+the measurement times (only samples inside its record). Per anchor, three predictors:
 
     mean:        the training mean;
     log-distance: P = P0 - 10 n log10(d), P0 and n fitted by least squares;
@@ -30,8 +30,11 @@ import numpy.typing as npt
 import pandas as pd
 from scipy.spatial import cKDTree
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+TOOLS_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS_DIR))
+sys.path.insert(0, str(TOOLS_DIR.parent / "gantry_optitrack_alignment"))
 import roboloc_io as rio
+from data import interp_columns  # pyright: ignore[reportAttributeAccessIssue]
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -55,8 +58,8 @@ def load_samples(take: str, technology: str, gt_version: str) -> pd.DataFrame:
         gt_version (str): Version of the ground truth, "released" or "corrected".
 
     Returns:
-        pd.DataFrame: One row per sample with a power value and valid ground
-            truth, with the columns of the loader of roboloc_io and these ones:
+        pd.DataFrame: One row per sample with a power value and inside the
+            ground-truth record, with the columns of the loader of roboloc_io and these ones:
             - power: received power, dBm
             - x, y: ground-truth position of the tag, mm
             - distance_m: distance from that position to the anchor, m
@@ -68,18 +71,19 @@ def load_samples(take: str, technology: str, gt_version: str) -> pd.DataFrame:
     samples = samples.rename(columns={POWER_COLUMN[technology]: "power"})
 
     ground_truth = rio.load_ground_truth(take, gt_version)
-    tag_position_mm, valid = rio.interpolate_ground_truth(
+    tag_position_mm = interp_columns(
         samples["time"].to_numpy(),
-        ground_truth,
-        rio.body_columns(TAG_BODY[technology]),
+        ground_truth["time"].to_numpy(),
+        ground_truth[rio.body_columns(TAG_BODY[technology])].to_numpy(),
     )
+    in_record = ~np.isnan(tag_position_mm).any(axis=1)
 
     samples["x"] = tag_position_mm[:, 0]
     samples["y"] = tag_position_mm[:, 1]
     samples["distance_m"] = rio.reference_range(
         tag_position_mm, list(samples["anchor"])
     )
-    return samples[valid & samples["power"].notna()]
+    return samples[in_record & samples["power"].notna()]
 
 
 def predict_mean(train: pd.DataFrame, test: pd.DataFrame) -> FloatArray:

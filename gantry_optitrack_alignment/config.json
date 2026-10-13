@@ -6,11 +6,5 @@
       "tolerance": 1e-9,
       "display": true
     }
-  },
-  "skip_samples": {
-    "enabled": true,
-    "ranges": [
-      [0, 719]
-    ]
   }
 }
