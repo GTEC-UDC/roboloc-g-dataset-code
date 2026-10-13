@@ -73,10 +73,10 @@ Interpolate the ground truth at each sample instead of taking the nearest ground
 
 ### Ground-truth versions
 
-- `GROUND_TRUTH/`: the logged gantry positions plus the fixed offsets of the mobile elements, without correction. Accuracy against OptiTrack, over the dynamic takes: 4.55 mm RMSE for the platform, 4.46 to 4.81 mm for the tags, 7.09 mm for the mannequin feet.
-- `GROUND_TRUTH_CORRECTED/`: the same, with the platform position mapped through the position-dependent correction of the gantry (`gantry_optitrack_alignment/correction_params/2025-04-09_correction.json`), fitted on a calibration capture of 2025-04-09. It is an offline estimate of the position reached; the campaign was not acquired with the correction active. Accuracy: 3.15 mm RMSE for the platform, 3.29 to 3.84 mm for the tags, 5.43 mm for the feet. Valid only inside the calibrated region (X 300-5000 mm, Y 300-4800 mm, Z -1050 to -650 mm), which contains all the takes.
+- `GROUND_TRUTH/`: the logged gantry positions plus the fixed offsets of the mobile elements, without correction. Accuracy against OptiTrack, over the dynamic takes: 4.52 mm RMSE for the platform, 4.41 to 4.78 mm for the tags, 7.01 mm for the mannequin feet.
+- `GROUND_TRUTH_CORRECTED/`: the same, with the platform position mapped through the position-dependent correction of the gantry (`gantry_optitrack_alignment/correction_params/2025-04-09_correction.json`), fitted on a calibration capture of 2025-04-09. It is an offline estimate of the position reached; the campaign was not acquired with the correction active. Accuracy: 2.70 mm RMSE for the platform, 3.24 to 3.79 mm for the tags, 5.22 mm for the feet. Valid only inside the calibrated region (X 300-5000 mm, Y 300-4800 mm, Z -1050 to -650 mm), which contains all the takes.
 
-Neither version resolves differences below about 1 cm between methods. The fixed sensor positions were surveyed in the uncorrected gantry coordinates; the corrected platform differs from the logged one by 3.9 to 4.4 mm on average (at most 7.7 mm).
+Neither version resolves differences below about 1 cm between methods. The fixed sensor positions were surveyed in the uncorrected gantry coordinates; the corrected platform differs from the logged one by 3.7 to 4.4 mm on average (at most 7.5 mm).
 
 To regenerate the corrected version:
 
