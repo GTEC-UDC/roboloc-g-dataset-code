@@ -1,0 +1,8 @@
+AOP height above floor: 288.4 cm
+Support bar height above floor: 225.5 cm
+FTM offset above support bar: 7 cm
+ISK_0 offset above support bar: 4 cm
+ISK_1 offset above support bar: 4.5 cm
+UWB offset above support bar: 6.5 cm
+UWB_685A base height above floor: 159.7 cm
+UWB_6867 base height above floor: 31.2 cm

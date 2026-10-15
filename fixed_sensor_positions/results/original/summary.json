@@ -1,0 +1,26 @@
+{
+  "version": "original",
+  "method": "analytical",
+  "reference_z_mm": -900.0,
+  "floor_z_mm": -2445.0,
+  "vertical_model": "constant floor Z plus measured height above floor",
+  "sensor_count": 12,
+  "distance_count": 36,
+  "mean_per_sensor_rms_mm": 4.350469673032836,
+  "max_sensor_rms_mm": 8.888881834877381,
+  "global_range_rmse_mm": 5.1807692483031325,
+  "max_abs_range_residual_mm": 12.00940051919332,
+  "residual_definition": "fitted distance minus measured distance",
+  "metric_interpretation": "Internal distance-fit residuals, not independently measured position errors",
+  "input_sha256": {
+    "reference_points.csv": "1d0546bda80fbe4099d65018d5fbcb3816cf1b36b6d91077d2b715bb5edf5996",
+    "measurements.csv": "45724acdde5553fbfafee3804da819f2eaf9ef4f966f2cb66f298c7afbcf5e7e",
+    "heights.txt": "4eb4689d00256bc557143006e258e566a02bd5cb00597d9517b1077603eaad41"
+  },
+  "implementation_sha256": "b0d2f97d1af2d8909272d164ce420b01da676a5a90c0d1c88834aa7e45bf4393",
+  "correction_sha256": null,
+  "software": {
+    "numpy": "2.5.4",
+    "scipy": "1.18.1"
+  }
+}
