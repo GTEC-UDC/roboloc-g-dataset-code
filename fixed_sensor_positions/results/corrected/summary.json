@@ -2,7 +2,8 @@
   "version": "corrected",
   "method": "least_squares",
   "reference_z_mm": -900.0,
-  "floor_z_mm": -2445.0,
+  "floor_z_mm": -2446.801183026807,
+  "floor_z_source": "OptiTrack origin Z from corrected alignment translation",
   "vertical_model": "constant floor Z plus measured height above floor",
   "sensor_count": 12,
   "distance_count": 36,
@@ -17,8 +18,9 @@
     "measurements.csv": "45724acdde5553fbfafee3804da819f2eaf9ef4f966f2cb66f298c7afbcf5e7e",
     "heights.txt": "4eb4689d00256bc557143006e258e566a02bd5cb00597d9517b1077603eaad41"
   },
-  "implementation_sha256": "b0d2f97d1af2d8909272d164ce420b01da676a5a90c0d1c88834aa7e45bf4393",
+  "implementation_sha256": "31ca7c2140194ee84808eb271cff18ec6874a88dd6a65751266766743cd2df3d",
   "correction_sha256": "a753222ee2e51a2d6b3e476e252dde55f0b44388f15ec4df492e1f44f203c104",
+  "alignment_sha256": "6985ab4514af24735a2cfcf3480e552e152de727a6222ec3ede1aa1d6e64917e",
   "software": {
     "numpy": "2.5.4",
     "scipy": "1.18.1"

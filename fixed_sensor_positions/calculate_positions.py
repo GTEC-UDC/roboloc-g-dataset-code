@@ -14,6 +14,7 @@ from scipy.optimize import least_squares
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 DEFAULT_CORRECTION = ROOT / "gantry_optitrack_alignment/correction_params/2025-04-09_correction.json"
+DEFAULT_ALIGNMENT = ROOT / "gantry_optitrack_alignment/alignment_results/random2_alignment_corrected.json"
 
 
 def read_csv(path):
@@ -85,14 +86,32 @@ def main():
                         help="original: raw references + analytical; corrected: cubic references + least squares")
     parser.add_argument("--output-dir", type=Path,
                         help="Default: fixed_sensor_positions/results/<version>")
-    parser.add_argument("--floor-z-mm", type=float, default=-2445.0,
-                        help="Constant floor datum in gantry coordinates (default: -2445 mm)")
+    parser.add_argument("--floor-z-mm", type=float,
+                        help="Override constant floor Z in mm (default: original -2445; corrected OptiTrack origin Z)")
+    parser.add_argument("--alignment", type=Path, default=DEFAULT_ALIGNMENT,
+                        help="Corrected alignment JSON providing floor Z when --floor-z-mm is omitted")
     parser.add_argument("--reference-z-mm", type=float, default=-900.0,
                         help="Nominal gantry Z during reference marking (default: -900 mm)")
     parser.add_argument("--correction", type=Path, default=DEFAULT_CORRECTION,
                         help="Gantry correction JSON used by the corrected procedure")
     args = parser.parse_args()
-    if not np.isfinite([args.floor_z_mm, args.reference_z_mm]).all():
+    alignment_hash = None
+    if args.floor_z_mm is not None:
+        floor_z_mm = args.floor_z_mm
+        floor_z_source = "explicit --floor-z-mm"
+    elif args.version == "original":
+        floor_z_mm = -2445.0
+        floor_z_source = "historical constant floor datum"
+    else:
+        alignment_path = args.alignment.resolve()
+        alignment_json = json.loads(alignment_path.read_text())
+        translation = np.asarray(alignment_json["alignment_parameters"]["translation"], dtype=float)
+        if translation.shape != (3,) or not np.isfinite(translation).all():
+            raise ValueError("Alignment translation must contain three finite coordinates in mm")
+        floor_z_mm = float(translation[2])
+        floor_z_source = "OptiTrack origin Z from corrected alignment translation"
+        alignment_hash = sha256(alignment_path)
+    if not np.isfinite([floor_z_mm, args.reference_z_mm]).all():
         raise ValueError("Floor datum and marking Z must be finite")
     inputs = HERE / "inputs"
     input_hashes = {name: sha256(inputs / name) for name in [
@@ -144,7 +163,7 @@ def main():
         position, errors = solve(selected_xyz[indices, :2], distances_cm, method)
         positions.append({
             "sensor": sensor, "x_mm": float(position[0]), "y_mm": float(position[1]),
-            "z_mm": args.floor_z_mm + heights[sensor],
+            "z_mm": floor_z_mm + heights[sensor],
             "height_above_floor_mm": heights[sensor],
             "references": "".join(ref_ids[i] for i in indices),
             "range_residual_rms_mm": float(np.sqrt(np.mean(errors**2))),
@@ -163,7 +182,8 @@ def main():
     error_values = [row["residual_mm"] for row in residuals]
     summary = {
         "version": args.version, "method": method,
-        "reference_z_mm": args.reference_z_mm, "floor_z_mm": args.floor_z_mm,
+        "reference_z_mm": args.reference_z_mm, "floor_z_mm": floor_z_mm,
+        "floor_z_source": floor_z_source,
         "vertical_model": "constant floor Z plus measured height above floor",
         "sensor_count": len(positions), "distance_count": len(residuals),
         "mean_per_sensor_rms_mm": float(np.mean(rms_values)),
@@ -175,6 +195,7 @@ def main():
         "input_sha256": input_hashes,
         "implementation_sha256": sha256(Path(__file__)),
         "correction_sha256": correction_hash,
+        "alignment_sha256": alignment_hash,
         "software": {"numpy": np.__version__, "scipy": scipy.__version__},
     }
     output = args.output_dir if args.output_dir is not None else HERE / "results" / args.version

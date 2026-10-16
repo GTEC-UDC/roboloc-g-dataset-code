@@ -28,8 +28,10 @@ procedures:
    sensor height directly or the height of its support bar. For sensors on the
    bar, the corresponding mounting offset is added to the bar height.
 5. **Express height as gantry Z.** The vertical coordinate is calculated as
-   `Z = floor_Z + height_above_floor`. Both commands use a constant floor datum
-   of **−2445 mm** by default. The horizontal trilateration does not determine Z.
+   `Z = floor_Z + height_above_floor`. The original procedure uses a constant
+   floor datum of **−2445 mm**. The corrected procedure uses the Z coordinate
+   of the OptiTrack origin from the corrected alignment: **−2446.801183 mm**.
+   The horizontal trilateration does not determine Z.
    This model treats floor distances as distances in the gantry X/Y plane and
    heights as increments along gantry Z; it does not reconstruct floor tilt.
 
@@ -80,15 +82,25 @@ unweighted Levenberg–Marquardt method, initialized with the analytical solutio
 This directly fits the measured distances when the three circles do not have a
 common intersection. Results are written to **`results/corrected/`**.
 
+For Z, the command reads `alignment_parameters.translation[2]` from
+[`random2_alignment_corrected.json`](../gantry_optitrack_alignment/alignment_results/random2_alignment_corrected.json).
+In this alignment, `p_gantry = R p_optitrack + t`, so the transformed origin
+is `t`. We assume a constant floor Z equal to its Z component, retaining the
+measured sensor heights above the floor. Relative to the original datum,
+all twelve sensors move **−1.801183 mm in Z**. No polynomial correction is
+applied to the height measurements.
+
 Both procedures retain cm internally in the solver to match the original
 numerical scaling and convert their outputs to mm. The gantry polynomial is
 applied to the four reference positions, not directly to the fixed sensors or
-the floor. No OptiTrack alignment transform is applied during trilateration.
+the floor.
 
 For either command, `--output-dir PATH` selects another output directory and
 `--floor-z-mm VALUE` selects a different constant floor datum. Changing that
 datum adds the same Z offset to all sensors and does not change X/Y or the
-distance residuals. The corrected command also accepts `--correction PATH` for
+distance residuals. `--alignment PATH` selects the corrected alignment used for
+the default floor datum; it is not read by `original` or when `--floor-z-mm`
+is specified. The corrected command also accepts `--correction PATH` for
 a cubic calibration JSON and checks that the marking positions are inside its
 calibrated region. `--reference-z-mm` specifies the nominal marking Z.
 
@@ -103,7 +115,7 @@ Each version directory contains:
 - **`distance_residuals.csv`:** 36 measured and fitted distances, with residuals
   defined as fitted minus measured, all in mm.
 - **`summary.json`:** procedure, floor datum, marking Z, metric definitions,
-  input/code/calibration hashes and software versions.
+  floor-datum source, input/code/calibration/alignment hashes and software versions.
 
 For sensor s, its three distance residuals give
 `R_s = sqrt(sum_i e_si² / 3)`. The summary reports the mean and maximum of the

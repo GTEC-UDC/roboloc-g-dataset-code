@@ -3,6 +3,7 @@
   "method": "analytical",
   "reference_z_mm": -900.0,
   "floor_z_mm": -2445.0,
+  "floor_z_source": "historical constant floor datum",
   "vertical_model": "constant floor Z plus measured height above floor",
   "sensor_count": 12,
   "distance_count": 36,
@@ -17,8 +18,9 @@
     "measurements.csv": "45724acdde5553fbfafee3804da819f2eaf9ef4f966f2cb66f298c7afbcf5e7e",
     "heights.txt": "4eb4689d00256bc557143006e258e566a02bd5cb00597d9517b1077603eaad41"
   },
-  "implementation_sha256": "b0d2f97d1af2d8909272d164ce420b01da676a5a90c0d1c88834aa7e45bf4393",
+  "implementation_sha256": "31ca7c2140194ee84808eb271cff18ec6874a88dd6a65751266766743cd2df3d",
   "correction_sha256": null,
+  "alignment_sha256": null,
   "software": {
     "numpy": "2.5.4",
     "scipy": "1.18.1"
