@@ -6,7 +6,6 @@ Code used to acquire and process the [RoboLoc-G v2 dataset](https://doi.org/10.5
 
 - `gantry_optitrack_alignment/`: spatial and temporal alignment of gantry and OptiTrack measurements, relative-position analysis, ground-truth generation, and diagnostic plots. The small `alignment_results/` and `relative_position_results/` directories contain results used for the released dataset.
 - `linuxcnc_measurement_runner/`: trajectory generation and measurement logging on the LinuxCNC machine.
-- `video_synchro_cut/`: video resampling tools and the Kdenlive project used for manual camera synchronization. Its automatic cutting scripts are retained for reference; the [video workflow notes](video_synchro_cut/README.md) say they were not used for the final clips.
 - `visualize_annotations/`: tools for displaying OptiTrack annotations on video, with camera configuration files and example frames.
 - `tools/`: loaders for every modality, time alignment with the ground truth, and the baseline benchmark (see [Tools](#tools) below).
 - `fixed_sensor_positions/`: measurements and code reproducing the original sensor positions (uncorrected references, analytical trilateration) and the corrected positions (cubic model, nonlinear least squares). See the [measurement procedure and reproduction commands](fixed_sensor_positions/README.md).
