@@ -5,7 +5,6 @@ import numpy as np
 import math
 import cv2
 import random
-from numba import jit
 
 
 def resize_image_asp_ratio(img, maxwidth, maxheight):
@@ -183,7 +182,6 @@ def shadow_text(cv2_im, x, y, text, fontScale=0.5):
 
 
 
-@jit(nopython=True)
 def is_point_in_polygon(xy: (float, float), poly) -> bool:
     """Determine if the point is in the polygon.
     Args:
@@ -237,7 +235,6 @@ def nearest_point_in_polygon(point, poly):
 
 
 # http://geomalgorithms.com/a05-_intersect-1.html
-@jit(nopython=True)
 def segment_intersect(a, b):
     a1, a2 = a #np.array(a)
     b1, b2 = b #np.array(b)

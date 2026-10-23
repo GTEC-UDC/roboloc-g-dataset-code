@@ -1,5 +1,6 @@
 import argparse
 import csv
+import json
 import numbers
 import signal
 import time
@@ -15,6 +16,29 @@ from defaultlist import defaultlist
 import node_config
 from FileVideoReader import FileVideoReader
 from utils import draw_centered_text, BBox, resize_image_asp_ratio
+
+
+VIDEO_TIMING = Path(__file__).with_name('video_timing.json')
+
+
+def resolve_video_start_time(video_file):
+    """Use dataset timing when identified; otherwise anchor the first GT sample."""
+    relative_source = 'first GT sample at video frame zero'
+    try:
+        metadata = json.loads(VIDEO_TIMING.read_text())
+    except FileNotFoundError:
+        return None, f'{relative_source} ({VIDEO_TIMING.name} not found)'
+    matches = [(take, capture) for take, capture in metadata['captures'].items()
+               if Path(video_file).name in capture['videos'] + capture.get('optitrack_reference_videos', [])]
+    if not matches:
+        return None, f'{relative_source} (video not listed in {VIDEO_TIMING.name})'
+    if len(matches) > 1:
+        raise ValueError(f'Video not uniquely identified in {VIDEO_TIMING.name}')
+    take, capture = matches[0]
+    start = float(capture['frame0_unix_s'])
+    if not np.isfinite(start):
+        raise ValueError(f'Invalid frame-zero timestamp for {take}')
+    return start, f'{VIDEO_TIMING.name}: {take}, {metadata["status"]}'
 
 
 
@@ -303,11 +327,18 @@ def load_optitrack_annotations(input_csv, selected_objects=None, user_unit_conve
 
 def load_ground_truth_annotations(input_csv, selected_objects=None, video_fps=None, 
                                  ignore_missing_data=True, unit_conversion=0.001,
-                                 interpolate_missing=True):
+                                 interpolate_missing=True, video_start_time=None,
+                                 total_video_frames=None, time_offset=0.0):
     """Load ground truth CSV and convert to annotation format compatible with MOT.
     
     Expected format:
     time,Grua.X,Grua.Y,Grua.Z,UWB_tag.X,UWB_tag.Y,UWB_tag.Z,FTM_tag.X,FTM_tag.Y,FTM_tag.Z,Feet.X,Feet.Y,Feet.Z
+
+    video_start_time is the Unix time of the first frame being displayed.
+    None selects time relative to the first GT sample. time_offset is added to
+    GT timestamps in seconds; positive values display the samples later.
+    Without video_fps each CSV row is treated as a frame, with no time offset.
+    Interpolation never extrapolates beyond valid data.
     """
     print(f"Loading ground truth annotations from: {input_csv}")
     print(f"Using unit conversion factor: {unit_conversion} (to convert to meters)")
@@ -372,172 +403,72 @@ def load_ground_truth_annotations(input_csv, selected_objects=None, video_fps=No
     for obj_name, info in complete_objects.items():
         print(f"  {obj_name}: ID {info['id']}")
     
-    # Convert timestamps to frame numbers and store raw data points
-    raw_data_points = []
-    missing_data_counts = defaultdict(int)
-    
-    # First, collect all raw data points
+    if df.empty:
+        return defaultlist(list), 0, len(complete_objects)
+    timestamps = df['time'].to_numpy(dtype=float)
+    if not np.isfinite(timestamps).all() or np.any(np.diff(timestamps) <= 0):
+        raise ValueError('GT timestamps must be finite and strictly increasing')
+    if not np.isfinite(time_offset):
+        raise ValueError('GT time offset must be finite')
+    if video_fps is None:
+        if video_start_time is not None or time_offset != 0:
+            raise ValueError('Time-based mapping requires video_fps')
+        sample_times = np.arange(len(df), dtype=float)
+        fps = 1.0
+        time_tolerance = 0.0
+    else:
+        if not np.isfinite(video_fps) or video_fps <= 0:
+            raise ValueError('video_fps must be positive and finite')
+        origin = timestamps[0] if video_start_time is None else float(video_start_time)
+        if not np.isfinite(origin):
+            raise ValueError('Video start time must be finite')
+        sample_times = (timestamps + time_offset) - origin
+        fps = video_fps
+        # Adding a signed offset can round an endpoint by a Unix-float unit.
+        time_tolerance = 2 * max(np.spacing(np.max(np.abs(timestamps))), abs(np.spacing(origin)))
+    frame_count = (max(0, int(np.ceil(sample_times[-1] * fps)) + 1)
+                   if total_video_frames is None else total_video_frames)
+    frame_times = np.arange(frame_count) / fps
     if video_fps is not None:
-        print(f"Video frame rate: {video_fps} fps - using time-based frame mapping")
-        
-        # Get the first timestamp to use as reference
-        first_time = df['time'].iloc[0]
-        
-        for _, row in df.iterrows():
-            try:
-                timestamp = row['time']
-                # Calculate frame number based on time offset and video FPS
-                time_offset = timestamp - first_time
-                frame_number = int(time_offset * video_fps)
-                
-                # Store raw data for this frame
-                frame_data = {'frame': frame_number, 'time': timestamp, 'objects': {}}
-                
-                # Process each object
-                for obj_name, info in complete_objects.items():
-                    try:
-                        x = float(row[info["x_col"]]) * unit_conversion
-                        y = float(row[info["y_col"]]) * unit_conversion  
-                        z = float(row[info["z_col"]]) * unit_conversion
-                        
-                        frame_data['objects'][obj_name] = {'x': x, 'y': y, 'z': z}
-                        
-                    except (ValueError, KeyError) as e:
-                        if not ignore_missing_data:
-                            print(f"Error processing {obj_name} at time {timestamp}: {e}")
-                            raise e
-                        else:
-                            missing_data_counts[obj_name] += 1
-                
-                # Only add if we have at least one object with complete data
-                if frame_data['objects']:
-                    raw_data_points.append(frame_data)
-                        
-            except (ValueError, KeyError) as e:
-                if not ignore_missing_data:
-                    print(f"Error processing row with timestamp {row.get('time', 'unknown')}: {e}")
-                    raise e
-    else:
-        # If no video FPS, treat each row as a sequential frame
-        print("No video frame rate provided - treating each row as sequential frame")
-        
-        for frame_number, (_, row) in enumerate(df.iterrows()):
-            frame_data = {'frame': frame_number, 'objects': {}}
-            
-            # Process each object
-            for obj_name, info in complete_objects.items():
-                try:
-                    x = float(row[info["x_col"]]) * unit_conversion
-                    y = float(row[info["y_col"]]) * unit_conversion  
-                    z = float(row[info["z_col"]]) * unit_conversion
-                    
-                    frame_data['objects'][obj_name] = {'x': x, 'y': y, 'z': z}
-                    
-                except (ValueError, KeyError) as e:
-                    if not ignore_missing_data:
-                        print(f"Error processing {obj_name} in frame {frame_number}: {e}")
-                        raise e
-                    else:
-                        missing_data_counts[obj_name] += 1
-            
-            # Only add if we have at least one object with complete data
-            if frame_data['objects']:
-                raw_data_points.append(frame_data)
-    
-    # Sort raw data points by frame number
-    raw_data_points.sort(key=lambda x: x['frame'])
-    
-    if not raw_data_points:
-        print("Error: No valid data points found.")
-        return defaultlist(list), 0, 0
-    
-    # Determine frame range
-    min_frame = raw_data_points[0]['frame']
-    max_frame = raw_data_points[-1]['frame']
-    
-    print(f"Raw data points: {len(raw_data_points)} frames from {min_frame} to {max_frame}")
-    
-    # Create annotations with interpolation if requested
+        # Compare at the same Unix-float precision as the CSV, including endpoints.
+        frame_times = (origin + frame_times) - origin
     annots_by_frame = defaultlist(list)
-    
-    if interpolate_missing and len(raw_data_points) > 1:
-        print("Interpolating missing frames...")
-        
-        # For each object, interpolate between data points
-        for obj_name in complete_objects.keys():
-            # Extract time series for this object
-            obj_frames = []
-            obj_positions = []
-            
-            for data_point in raw_data_points:
-                if obj_name in data_point['objects']:
-                    obj_frames.append(data_point['frame'])
-                    pos = data_point['objects'][obj_name]
-                    obj_positions.append([pos['x'], pos['y'], pos['z']])
-            
-            if len(obj_frames) < 2:
-                # Not enough points to interpolate, just use available data
-                for i, frame_num in enumerate(obj_frames):
-                    pos = obj_positions[i]
-                    annot = {
-                        'frame': frame_num,
-                        'id': obj_name,
-                        'bb_left': 0, 'bb_top': 0, 'bb_width': 0, 'bb_height': 0,
-                        'conf': 1.0,
-                        'x': pos[0], 'y': pos[1], 'z': pos[2]
-                    }
-                    annots_by_frame[frame_num].append(annot)
-                continue
-            
-            # Interpolate for all frames between min and max
-            obj_frames = np.array(obj_frames)
-            obj_positions = np.array(obj_positions)
-            
-            for frame_num in range(min_frame, max_frame + 1):
-                # Linear interpolation
-                if frame_num <= obj_frames[0]:
-                    # Before first point, use first position
-                    pos = obj_positions[0]
-                elif frame_num >= obj_frames[-1]:
-                    # After last point, use last position
-                    pos = obj_positions[-1]
-                else:
-                    # Interpolate between points for each coordinate separately
-                    x_interp = np.interp(frame_num, obj_frames, obj_positions[:, 0])
-                    y_interp = np.interp(frame_num, obj_frames, obj_positions[:, 1])
-                    z_interp = np.interp(frame_num, obj_frames, obj_positions[:, 2])
-                    pos = [x_interp, y_interp, z_interp]
-                
-                annot = {
-                    'frame': frame_num,
-                    'id': obj_name,
-                    'bb_left': 0, 'bb_top': 0, 'bb_width': 0, 'bb_height': 0,
-                    'conf': 1.0,
-                    'x': float(pos[0]), 'y': float(pos[1]), 'z': float(pos[2])
-                }
-                annots_by_frame[frame_num].append(annot)
-    
-    else:
-        # No interpolation, just use raw data points
-        for data_point in raw_data_points:
-            frame_num = data_point['frame']
-            for obj_name, pos in data_point['objects'].items():
-                annot = {
-                    'frame': frame_num,
-                    'id': obj_name,
-                    'bb_left': 0, 'bb_top': 0, 'bb_width': 0, 'bb_height': 0,
-                    'conf': 1.0,
-                    'x': pos['x'], 'y': pos['y'], 'z': pos['z']
-                }
-                annots_by_frame[frame_num].append(annot)
-    
-    # Print missing data counts
-    if missing_data_counts:
-        print("\nMissing data counts for each object:")
-        for obj_name, count in missing_data_counts.items():
-            print(f"  {obj_name}: {count} missing measurements")
-    
-    return annots_by_frame, max_frame, len(complete_objects)
+    for obj_name, info in complete_objects.items():
+        columns = [info[f'{axis}_col'] for axis in 'xyz']
+        points = df[columns].apply(pd.to_numeric, errors='coerce').to_numpy(dtype=float) * unit_conversion
+        valid = np.isfinite(points).all(axis=1)
+        if not valid.all():
+            if not ignore_missing_data:
+                raise ValueError(f'Non-finite coordinates for {obj_name}')
+            print(f'{obj_name}: {np.count_nonzero(~valid)} missing measurements')
+        times, points = sample_times[valid], points[valid]
+        if not len(times):
+            continue
+        covered = (frame_times >= times[0] - time_tolerance) & (frame_times <= times[-1] + time_tolerance)
+        if interpolate_missing and len(times) > 1:
+            frames = np.flatnonzero(covered)
+            positions = np.column_stack([
+                np.interp(frame_times[frames], times, points[:, axis]) for axis in range(3)
+            ])
+        else:
+            # Keep the closest original sample if several map to the same frame.
+            nearest = {}
+            for timestamp, point in zip(times, points):
+                frame = int(np.rint(timestamp * fps))
+                if not 0 <= frame < frame_count or not covered[frame]:
+                    continue
+                error = abs(frame_times[frame] - timestamp)
+                if frame not in nearest or error < nearest[frame][0]:
+                    nearest[frame] = (error, point)
+            frames = sorted(nearest)
+            positions = [nearest[frame][1] for frame in frames]
+        for frame, pos in zip(frames, positions):
+            annots_by_frame[int(frame)].append({
+                'frame': int(frame), 'id': obj_name,
+                'bb_left': 0, 'bb_top': 0, 'bb_width': 0, 'bb_height': 0,
+                'conf': 1.0, 'x': float(pos[0]), 'y': float(pos[1]), 'z': float(pos[2]),
+            })
+    return annots_by_frame, max(0, len(annots_by_frame) - 1), len(complete_objects)
 
 
 def main():
@@ -554,6 +485,10 @@ def main():
     parser.add_argument('--frame_offset', help='Offset in the number of frames in the MOT file annotations. Usually 1.',
                         type=int, default=1)
     parser.add_argument('--video_file', help='Input video file to visualize', required=True)
+    parser.add_argument('--video_start_frame', type=int, default=0,
+                        help='First video frame to display; GT timing keeps the original frame-zero origin.')
+    parser.add_argument('--time_offset', type=float, default=0.0,
+                        help='Seconds added to GT timestamps; positive values display samples later.')
     parser.add_argument('--config_dir', help="Scenario config dir. Contains the Node*.json files.",
                         required=False)
     parser.add_argument('--max_v_width', help='Maximum video window width', type=int, default=1024)
@@ -562,7 +497,7 @@ def main():
                         default=False, action='store_true')
     parser.add_argument('--show_floor_points', help='Shows a mesh of points in the floor to check the calibration of the camera.',
                         default=False, action='store_true')
-    parser.add_argument('--floor_points_range', help='Defines the floor points to show. Format: "xmin:step:xmax,ymin:step:ymax"',
+    parser.add_argument('--floor_points_range', help='Defines the floor points to show. Format: "xmin:step:xmax,ymin:step:ymax[,z_fixed]" (metres)',
                         default=None, type=str)
     parser.add_argument('--show_calibration_points', help='Shows the original points used for the calibration of the camera.',
                         default=False, action='store_true')
@@ -586,14 +521,30 @@ def main():
         parser.error("One of --mot_file, --optitrack_file, or --ground_truth_file must be provided")
     if len(provided_files) > 1:
         parser.error("Cannot use multiple annotation files at the same time")
+    if not np.isfinite(args.time_offset):
+        parser.error('--time_offset must be finite')
+    if not args.ground_truth_file and args.time_offset != 0:
+        parser.error('--time_offset requires --ground_truth_file')
+    if args.ground_truth_file:
+        try:
+            video_origin, timing_source = resolve_video_start_time(args.video_file)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        print(f'Video timing: {timing_source}')
+        if video_origin is not None:
+            print(f'Original video frame-zero Unix time: {video_origin:.7f}')
 
     # Read the video file first to get FPS for OptiTrack synchronization
     video_reader = FileVideoReader(args.video_file)
+    if not 0 <= args.video_start_frame < video_reader.total_video_frames:
+        parser.error('--video_start_frame must be within the input video')
     video_reader.start()
-    total_video_frames = video_reader.total_video_frames
+    total_video_frames = video_reader.total_video_frames - args.video_start_frame
     video_fps = video_reader.video_fps
     print(f'Detected {video_fps} FPS in the input video.')
-    print(f'Total {total_video_frames} frames in the input video.')
+    print(f'Total {video_reader.total_video_frames} frames in the input video.')
+    if args.video_start_frame:
+        print(f'Playback starts at original video frame {args.video_start_frame}.')
 
     # Load annotations
     if args.optitrack_file:
@@ -608,7 +559,7 @@ def main():
             show_unlabeled_markers=args.show_unlabeled_markers
         )
         frame_offset = 0
-        frame_offset_2 = 0
+        frame_offset_2 = -args.video_start_frame
         print(f'\nOptiTrack annotations loaded: {max_frame + 1} synchronized frames with {num_objects} objects')
         annotation_file_name = Path(args.optitrack_file).name
         
@@ -623,12 +574,18 @@ def main():
             selected_objects=args.ground_truth_objects,
             video_fps=video_fps,
             ignore_missing_data=True,
-                         unit_conversion=args.ground_truth_unit_conversion,
-             interpolate_missing=args.interpolate_ground_truth
+            unit_conversion=args.ground_truth_unit_conversion,
+            interpolate_missing=args.interpolate_ground_truth,
+            video_start_time=(None if video_origin is None else
+                              video_origin + args.video_start_frame / video_fps),
+            time_offset=(args.time_offset - args.video_start_frame / video_fps
+                         if video_origin is None else args.time_offset),
+            total_video_frames=total_video_frames,
         )
         frame_offset = 0
         frame_offset_2 = 0
-        print(f'\nGround truth annotations loaded: {max_frame + 1} synchronized frames with {num_objects} objects')
+        annotated = sum(bool(frame) for frame in annots_by_frame)
+        print(f'\nGround truth loaded: {num_objects} objects; {annotated} video frames with annotations')
         annotation_file_name = Path(args.ground_truth_file).name
         
         # For ground truth data, automatically enable infer_bbox mode since we have 3D positions
@@ -697,10 +654,15 @@ def main():
     windowNames = [video_window_name]
 
     if args.show_floor_points and node_cfg:
+        floor_points_z_fixed = 0.0
         map_poss = getattr(node_cfg, 'map_pos', None)
         if args.floor_points_range is not None:
-            # Parse the string with format "xmin:step:xmax,ymin:step:ymax"
-            split_x, split_y = args.floor_points_range.split(',')
+            parts = args.floor_points_range.split(',')
+            if len(parts) not in (2, 3):
+                parser.error('--floor_points_range requires two ranges and optional Z')
+            split_x, split_y = parts[:2]
+            if len(parts) == 3:
+                floor_points_z_fixed = float(parts[2])
             min_x, step_x, max_x = np.array(split_x.split(':'), dtype=float).tolist()
             min_y, step_y, max_y = np.array(split_y.split(':'), dtype=float).tolist()
             print(
@@ -754,7 +716,7 @@ def main():
     videoWriter = None
 
     first_frame = 0
-    last_frame = max(len(annots_by_frame) - 1, video_reader.total_video_frames-1)
+    last_frame = total_video_frames - 1
 
     rendered_frames = 0
     start_time = time.monotonic()
@@ -775,7 +737,7 @@ def main():
         if render_images:
             # Seek and read the frame if needed
             if last_frame_rendered != curr_frame:
-                new_video_frame = video_reader.read(curr_frame)
+                new_video_frame = video_reader.read(curr_frame + args.video_start_frame)
                 if new_video_frame is None:
                     print(f'Frame {curr_frame} not available')
                 else:
@@ -833,7 +795,7 @@ def main():
             if args.show_floor_points and node_cfg:
                 for x in floor_points_range_x:
                     for y in floor_points_range_y:
-                        img_x, img_y = node_cfg.map_coords_to_img_pos((x, y), img_dims=video_frame_show.shape[:2][::-1])
+                        img_x, img_y = node_cfg.map_coords_to_img_pos((x, y, floor_points_z_fixed), img_dims=video_frame_show.shape[:2][::-1])
                         # Plot a cross in img_x, img_y
                         cv2.line(video_frame_show, (int(img_x)-3, int(img_y)), (int(img_x)+3, int(img_y)), (0, 0, 255), 1)
                         cv2.line(video_frame_show, (int(img_x), int(img_y)-3), (int(img_x), int(img_y)+3), (0, 0, 255), 1)

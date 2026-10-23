@@ -684,7 +684,7 @@ class OpenCVCalibration:
         img_pos_mesh = np.meshgrid(np.linspace(0, self.img_dims[0], num=10), np.linspace(0, self.img_dims[1], num=10))
         img_pos_mesh = np.array([img_pos_mesh[0].flatten(), img_pos_mesh[1].flatten()]).T
         coords = [self.img_pos_to_map_coords(p, z_coord=z_coord) for p in img_pos_mesh
-                  for z_coord in np.linspace(0, self.cam_pos_3d[2], 10)]
+                  for z_coord in np.linspace(self.cam_pos_3d[2] - 10, self.cam_pos_3d[2] + 10, 10)]
         coords = np.array(coords)
         reprojected_coords, _ = cv2.projectPoints(coords, self.rvecs[0], self.tvecs[0], self.mtx, self.dist)
         reprojected_coords = reprojected_coords.reshape(-1, 2)
@@ -1023,7 +1023,7 @@ class OpenCVCalibrator:
             img_pos_mesh = np.meshgrid(np.linspace(0, self.img_dims[0], num=10), np.linspace(0, self.img_dims[1], num=10))
             img_pos_mesh = np.array([img_pos_mesh[0].flatten(), img_pos_mesh[1].flatten()]).T
             coords = [self.img_pos_to_map_coords(p, z_coord=z_coord) for p in img_pos_mesh
-                      for z_coord in np.linspace(0, self.cam_pos_3d[2], 10)]
+                      for z_coord in np.linspace(self.cam_pos_3d[2] - 10, self.cam_pos_3d[2] + 10, 10)]
             coords = np.array(coords)
             reprojected_coords, _ = cv2.projectPoints(coords, self.rvecs[0], self.tvecs[0], self.mtx, self.dist)
             reprojected_coords = reprojected_coords.reshape(-1, 2)

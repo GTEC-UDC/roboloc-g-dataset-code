@@ -1,0 +1,173 @@
+{
+  "version": "corrected",
+  "units": "world points and poses: m; image points: px",
+  "method": "Fixed intrinsics/distortion/pixels; common OpenCV SOLVEPNP_ITERATIVE; float32 fit inputs",
+  "software": {
+    "python": "3.13.9",
+    "opencv": "4.10.0",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1"
+  },
+  "source_sha256": {
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node11785.json": "8adf96cf6c832f7b38710bb0db243f84e2f8e47b15c8e0b5e405f0036a0456b6",
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node85650.json": "29b9d63ba07cfd9eb6c9a103b25338328fe06fc76012c8a886883a851926a0af",
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node85653.json": "d2c2a41edb42636cc33616de16181bcabe0b66beba68c79b36da5d46aae4037e",
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node85655.json": "9f8e43690d29c4314082046ef61cc7b08a5703879111ca18f80becba4a4adf79",
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node85656.json": "e314292f5464f95f2ca0f1697844aa215c9c812902d7a6463889c84d44a372c9",
+    "data/roboloc-g/OPTITRACK_CALIBRATION/Node85751.json": "ad174b88284991d239ba68c0dc06a95d30bc11d1e01c4b320aa2e45e122f07b5",
+    "fixed_sensor_positions/results/corrected/positions.csv": "b31a6174046d3071c30b78a1db5850925072ff95117fa3c94d132c9fe721848c",
+    "fixed_sensor_positions/results/corrected/summary.json": "1cf78a27b2b9aa552ec41f576e031078d80d669d44cb6e72536a8cf728182145",
+    "gantry_optitrack_alignment/alignment_results/random2_alignment_corrected.json": "6985ab4514af24735a2cfcf3480e552e152de727a6222ec3ede1aa1d6e64917e",
+    "visualize_annotations/calibrate_ext_cameras.py": "5e1c33d4a5df62d453cb8aff5b8a2a2a8fc2c2be4d2efce1c33b779a85687187",
+    "visualize_annotations/calibration.py": "dcf562bb69ab9fa9758590292d15332dc94a27bb363455fc42ba392e5c1752ea",
+    "visualize_annotations/ext_cameras_calibration/inputs/Nodecam1.json": "c9c8808cdaaf2359c207958583ca0679c3ad745c9dcded2a934ada2d4ea8aea3",
+    "visualize_annotations/ext_cameras_calibration/inputs/Nodecam2.json": "df49500af8c18c8896fe6e0469061c59c7ca59b28f57009ef52543966e857682",
+    "visualize_annotations/ext_cameras_calibration/provenance.json": "e9fbdad37b0ddfb88a8f2df22064cf9a8fc90372bc0ab45cd12c5c2b31d9217e"
+  },
+  "cameras": {
+    "Nodecam1": {
+      "point_ids": [
+        "OptiTrack_coord_0_0_0",
+        "C11785",
+        "Node85751",
+        "M85650",
+        "M85655",
+        "UWB_687C",
+        "FTM_74E8",
+        "ISK_1",
+        "UWB_686F"
+      ],
+      "world_points_m": [
+        [
+          2.4604217946374227,
+          2.4493254598488785,
+          -2.446801183026807
+        ],
+        [
+          2.4064030866984485,
+          5.787436285398566,
+          -0.32498680129053703
+        ],
+        [
+          2.667657868733271,
+          5.865737894180786,
+          -0.34658528500564323
+        ],
+        [
+          5.83107206023856,
+          5.169920451957932,
+          -0.3392101800502356
+        ],
+        [
+          5.753119241972362,
+          2.769577895522243,
+          -0.3086791260080144
+        ],
+        [
+          0.40759203321207027,
+          5.622352394448879,
+          -0.12680118302680693
+        ],
+        [
+          5.555898702553017,
+          3.5152660212226197,
+          -0.12180118302680694
+        ],
+        [
+          5.536532069212354,
+          3.291240959301894,
+          -0.14680118302680695
+        ],
+        [
+          5.553629101464028,
+          2.0347952563849403,
+          -0.12680118302680693
+        ]
+      ],
+      "reprojection_errors_px": [
+        2.6142158198137126,
+        2.986763972378161,
+        1.609124659630842,
+        1.0564271866437616,
+        4.238143394025704,
+        2.5417735176744283,
+        1.9637687502638168,
+        6.529455251668479,
+        1.1695076740958688
+      ],
+      "rmse_2d_px": 3.1927104086491616
+    },
+    "Nodecam2": {
+      "point_ids": [
+        "OptiTrack_coord_0_0_0",
+        "M85655",
+        "M85656",
+        "M85653",
+        "FTM_74E8",
+        "ISK_1",
+        "UWB_686F",
+        "UWB_6867",
+        "UWB_685A"
+      ],
+      "world_points_m": [
+        [
+          2.4604217946374227,
+          2.4493254598488785,
+          -2.446801183026807
+        ],
+        [
+          5.753119241972362,
+          2.769577895522243,
+          -0.3086791260080144
+        ],
+        [
+          5.8114945794369195,
+          -0.059080089590007656,
+          -0.3724178770972548
+        ],
+        [
+          2.4904026346741674,
+          -0.45903251117354715,
+          -0.40325263321930027
+        ],
+        [
+          5.555898702553017,
+          3.5152660212226197,
+          -0.12180118302680694
+        ],
+        [
+          5.536532069212354,
+          3.291240959301894,
+          -0.14680118302680695
+        ],
+        [
+          5.553629101464028,
+          2.0347952563849403,
+          -0.12680118302680693
+        ],
+        [
+          3.0829367205652938,
+          -0.7086988744841222,
+          -2.134801183026807
+        ],
+        [
+          1.2082458389023247,
+          -0.7212317731178717,
+          -0.849801183026807
+        ]
+      ],
+      "reprojection_errors_px": [
+        4.1553912676701374,
+        5.461180078920861,
+        2.692649304781967,
+        5.005469725538392,
+        2.09523446030627,
+        1.5810036856288938,
+        4.096546941360989,
+        3.1177997369986827,
+        6.7516907441528495
+      ],
+      "rmse_2d_px": 4.194892819962613
+    }
+  }
+}

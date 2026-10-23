@@ -1,0 +1,26 @@
+{
+  "description": "Recovered IEGeek image/world pairs; point IDs identified in the historical sensor-position table. Input configurations add those IDs without changing pixels, original XYZ, intrinsics or distortion.",
+  "source_files": {
+    "Nodecam1_working.json": {
+      "source": "gantry_multitech_dataset/visualize_annotations/calib_iegeek/Nodecam1.json",
+      "sha256": "684e9e2c5f9e20b639686e8fd999d5fbe63a6d9efd153ba641100e7f1a0b75c0"
+    },
+    "Nodecam2_working.json": {
+      "source": "gantry_multitech_dataset/visualize_annotations/calib_iegeek/Nodecam2.json",
+      "sha256": "28559c8aca2d78983e859a4e724af3b862f89a3871fb455689bda4a8eba9e0f0"
+    },
+    "all_sensor_positions_gantry.csv": {
+      "source": "gantry_multitech_dataset/optitrack_gantry_analysis/data/all_sensor_positions_gantry.csv",
+      "sha256": "3ad1c5ac29043fc9e05665ed67fd16ba3897330580761ba9175f267f6e08b6e4"
+    }
+  },
+  "released_calibration": {
+    "verified_on": "2026-10-21",
+    "record_id": 15989282,
+    "doi": "10.5281/zenodo.15989282",
+    "filename": "VIDEO_CAPTURES_CALIBRATION.zip",
+    "url": "https://zenodo.org/api/records/15989282/files/VIDEO_CAPTURES_CALIBRATION.zip/content",
+    "size": 1523,
+    "md5": "30b04d0fc86f0acdda79c5e080d7d5df"
+  }
+}

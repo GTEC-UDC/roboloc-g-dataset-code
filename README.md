@@ -6,7 +6,7 @@ Code used to acquire and process the [RoboLoc-G v2 dataset](https://doi.org/10.5
 
 - `gantry_optitrack_alignment/`: spatial and temporal alignment of gantry and OptiTrack measurements, relative-position analysis, ground-truth generation, and diagnostic plots. The small `alignment_results/` and `relative_position_results/` directories contain results used for the released dataset.
 - `linuxcnc_measurement_runner/`: trajectory generation and measurement logging on the LinuxCNC machine.
-- `visualize_annotations/`: tools for displaying OptiTrack annotations on video, with camera configuration files and example frames.
+- `visualize_annotations/`: shared projection code, video annotation viewer, and reproducible original/corrected external-camera poses. See the [calibration and visualization instructions](visualize_annotations/README.md).
 - `tools/`: loaders for every modality, time alignment with the ground truth, and the baseline benchmark (see [Tools](#tools) below).
 - `fixed_sensor_positions/`: measurements and code reproducing the original sensor positions (uncorrected references, analytical trilateration) and the corrected positions (cubic model, nonlinear least squares). See the [measurement procedure and reproduction commands](fixed_sensor_positions/README.md).
 

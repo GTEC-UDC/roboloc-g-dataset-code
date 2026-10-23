@@ -1,0 +1,141 @@
+{
+  "time_base": "Unix seconds; frame0_unix_s uses the GT clock, optitrack_capture_start_unix_s uses the native OptiTrack clock",
+  "status": "existing_per_take_alignment",
+  "description": "Each video's frame zero is assumed to coincide with its native OptiTrack capture start, converted to the GT clock using the existing time offset of that take. The static take uses random2 as a fallback.",
+  "source": {
+    "optitrack_header_template": "OPTITRACK_MEASUREMENTS_CSV/{take}_optitrack.csv: Capture Start Time",
+    "optitrack_header_timezone": "Europe/Madrid; AM/PM from Take Name",
+    "clock_relation": "frame0_unix_s = optitrack_capture_start_unix_s + optitrack_to_gt_offset_s",
+    "scope": "Existing alignment_results/{take}_alignment.json offsets, shared by each take's videos and both GT versions; still uses random2 because timing cannot be estimated without motion. No alignments are fitted or modified."
+  },
+  "captures": {
+    "circle": {
+      "frame0_unix_s": 1751473889.697363,
+      "optitrack_capture_start_unix_s": 1751473889.685,
+      "optitrack_to_gt_offset_s": 0.01236286162027083,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/circle_alignment.json",
+      "alignment_sha256": "3f89962e32b1ed8f6fbd313d048c07b1bf4a770d96e2d2eb3046161f54434a0b",
+      "videos": [
+        "circle_cam1.mp4",
+        "circle_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "circle_optitrack_C11782.mp4",
+        "circle_optitrack_C11785.mp4"
+      ]
+    },
+    "random1": {
+      "frame0_unix_s": 1751474705.1234312,
+      "optitrack_capture_start_unix_s": 1751474705.108,
+      "optitrack_to_gt_offset_s": 0.015431180346283253,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/random1_alignment.json",
+      "alignment_sha256": "4409b4a8bc0790be30d204b3784a77375cb57dee8edce93e339a306d00e8c2cd",
+      "videos": [
+        "random1_cam1.mp4",
+        "random1_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "random1_optitrack_C11782.mp4",
+        "random1_optitrack_C11785.mp4"
+      ]
+    },
+    "random2": {
+      "frame0_unix_s": 1751475791.817248,
+      "optitrack_capture_start_unix_s": 1751475791.801,
+      "optitrack_to_gt_offset_s": 0.01624807287138978,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/random2_alignment.json",
+      "alignment_sha256": "7b797d4fdded9195eacbaef485ffb9092fdfc46592a29a274fe12d76b83a807d",
+      "videos": [
+        "random2_cam1.mp4",
+        "random2_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "random2_optitrack_C11782.mp4",
+        "random2_optitrack_C11785.mp4"
+      ]
+    },
+    "still": {
+      "frame0_unix_s": 1751476321.656248,
+      "optitrack_capture_start_unix_s": 1751476321.64,
+      "optitrack_to_gt_offset_s": 0.01624807287138978,
+      "timing_status": "fallback_random2_no_motion",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/random2_alignment.json",
+      "alignment_sha256": "7b797d4fdded9195eacbaef485ffb9092fdfc46592a29a274fe12d76b83a807d",
+      "videos": [
+        "still_cam1.mp4",
+        "still_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "still_optitrack_C11782.mp4",
+        "still_optitrack_C11785.mp4"
+      ]
+    },
+    "zigzag1": {
+      "frame0_unix_s": 1751474077.832199,
+      "optitrack_capture_start_unix_s": 1751474077.825,
+      "optitrack_to_gt_offset_s": 0.00719912648120318,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/zigzag1_alignment.json",
+      "alignment_sha256": "71be1ad11dd9a4a3c7963761e9765941fb6e21f83897a5449a706bcc5146d133",
+      "videos": [
+        "zigzag1_cam1.mp4",
+        "zigzag1_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "zigzag1_optitrack_C11782.mp4",
+        "zigzag1_optitrack_C11785.mp4"
+      ]
+    },
+    "zigzag2": {
+      "frame0_unix_s": 1751474358.2019658,
+      "optitrack_capture_start_unix_s": 1751474358.187,
+      "optitrack_to_gt_offset_s": 0.014965759442404022,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/zigzag2_alignment.json",
+      "alignment_sha256": "99b3e63e73d8691c7d6eeba09b5423d162f211c80f6b9fe225988159dc2dfb46",
+      "videos": [
+        "zigzag2_cam1.mp4",
+        "zigzag2_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "zigzag2_optitrack_C11782.mp4",
+        "zigzag2_optitrack_C11785.mp4"
+      ]
+    },
+    "zigzag3": {
+      "frame0_unix_s": 1751474933.9571931,
+      "optitrack_capture_start_unix_s": 1751474933.947,
+      "optitrack_to_gt_offset_s": 0.010193007990446179,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/zigzag3_alignment.json",
+      "alignment_sha256": "b2035b44dbb57dfc48cfe9cba74e197551bbdede80a65d6744b25971b7005da6",
+      "videos": [
+        "zigzag3_cam1.mp4",
+        "zigzag3_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "zigzag3_optitrack_C11782.mp4",
+        "zigzag3_optitrack_C11785.mp4"
+      ]
+    },
+    "zigzag4": {
+      "frame0_unix_s": 1751475098.2669582,
+      "optitrack_capture_start_unix_s": 1751475098.258,
+      "optitrack_to_gt_offset_s": 0.008958299376022553,
+      "timing_status": "existing_take_alignment",
+      "alignment_file": "gantry_optitrack_alignment/alignment_results/zigzag4_alignment.json",
+      "alignment_sha256": "9392b8d886bb957eda627ab268f6da2595fa7772d2f21e20b8f3bd87dce19b7d",
+      "videos": [
+        "zigzag4_cam1.mp4",
+        "zigzag4_cam2.mp4"
+      ],
+      "optitrack_reference_videos": [
+        "zigzag4_optitrack_C11782.mp4",
+        "zigzag4_optitrack_C11785.mp4"
+      ]
+    }
+  }
+}

@@ -1,0 +1,165 @@
+{
+  "version": "original",
+  "units": "world points and poses: m; image points: px",
+  "method": "Fixed intrinsics/distortion/pixels; common OpenCV SOLVEPNP_ITERATIVE; float32 fit inputs",
+  "software": {
+    "python": "3.13.9",
+    "opencv": "4.10.0",
+    "numpy": "2.5.4",
+    "scipy": "1.18.1"
+  },
+  "source_sha256": {
+    "visualize_annotations/calibrate_ext_cameras.py": "5e1c33d4a5df62d453cb8aff5b8a2a2a8fc2c2be4d2efce1c33b779a85687187",
+    "visualize_annotations/calibration.py": "dcf562bb69ab9fa9758590292d15332dc94a27bb363455fc42ba392e5c1752ea",
+    "visualize_annotations/ext_cameras_calibration/inputs/Nodecam1.json": "c9c8808cdaaf2359c207958583ca0679c3ad745c9dcded2a934ada2d4ea8aea3",
+    "visualize_annotations/ext_cameras_calibration/inputs/Nodecam2.json": "df49500af8c18c8896fe6e0469061c59c7ca59b28f57009ef52543966e857682",
+    "visualize_annotations/ext_cameras_calibration/provenance.json": "e9fbdad37b0ddfb88a8f2df22064cf9a8fc90372bc0ab45cd12c5c2b31d9217e",
+    "data/roboloc-g/VIDEO_CAPTURES_CALIBRATION.zip": "7207d26ff84ed7f6045e728f1c336e4082cae41f73ff7051e6fe2c86b198c168"
+  },
+  "cameras": {
+    "Nodecam1": {
+      "point_ids": [
+        "OptiTrack_coord_0_0_0",
+        "C11785",
+        "Node85751",
+        "M85650",
+        "M85655",
+        "UWB_687C",
+        "FTM_74E8",
+        "ISK_1",
+        "UWB_686F"
+      ],
+      "world_points_m": [
+        [
+          2.459873,
+          2.448686,
+          -2.445363
+        ],
+        [
+          2.4027,
+          5.7872,
+          -0.3243
+        ],
+        [
+          2.6639,
+          5.8657,
+          -0.3458
+        ],
+        [
+          5.8277,
+          5.1719,
+          -0.3368
+        ],
+        [
+          5.7513,
+          2.7716,
+          -0.3057
+        ],
+        [
+          0.4095,
+          5.63,
+          -0.125
+        ],
+        [
+          5.5514,
+          3.5184,
+          -0.12
+        ],
+        [
+          5.5383,
+          3.2907,
+          -0.145
+        ],
+        [
+          5.552,
+          2.0336,
+          -0.125
+        ]
+      ],
+      "reprojection_errors_px": [
+        2.729917756853185,
+        2.871463235583175,
+        1.4876587017575411,
+        1.0428239226520788,
+        4.006481831051544,
+        2.6816574672498064,
+        2.5471241269832223,
+        6.463706675386661,
+        0.7508874355527155
+      ],
+      "rmse_2d_px": 3.1810676561639273
+    },
+    "Nodecam2": {
+      "point_ids": [
+        "OptiTrack_coord_0_0_0",
+        "M85655",
+        "M85656",
+        "M85653",
+        "FTM_74E8",
+        "ISK_1",
+        "UWB_686F",
+        "UWB_6867",
+        "UWB_685A"
+      ],
+      "world_points_m": [
+        [
+          2.459873,
+          2.448686,
+          -2.445363
+        ],
+        [
+          5.7513,
+          2.7716,
+          -0.3057
+        ],
+        [
+          5.8116,
+          -0.0571,
+          -0.3689
+        ],
+        [
+          2.4908,
+          -0.4592,
+          -0.4012
+        ],
+        [
+          5.5514,
+          3.5184,
+          -0.12
+        ],
+        [
+          5.5383,
+          3.2907,
+          -0.145
+        ],
+        [
+          5.552,
+          2.0336,
+          -0.125
+        ],
+        [
+          3.0824,
+          -0.7136,
+          -2.133
+        ],
+        [
+          1.2092,
+          -0.7295,
+          -0.848
+        ]
+      ],
+      "reprojection_errors_px": [
+        4.172903167768065,
+        5.327448785093613,
+        2.9512524102015028,
+        5.179721890046279,
+        2.148322157181094,
+        1.563180113068377,
+        4.047599169910175,
+        3.4596488240533176,
+        6.749943102069123
+      ],
+      "rmse_2d_px": 4.246659106697067
+    }
+  }
+}

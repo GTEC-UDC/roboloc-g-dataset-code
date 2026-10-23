@@ -1,0 +1,8 @@
+numpy
+scipy
+pandas
+opencv-python==4.10.0.84
+av
+more-itertools
+expiringdict
+defaultlist
