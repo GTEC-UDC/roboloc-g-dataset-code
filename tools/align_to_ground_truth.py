@@ -115,9 +115,15 @@ def main() -> None:
     if args.modality == "optitrack":
         body = args.body or "Grua"
         alignment_take = args.take if args.per_take_alignment else REFERENCE_TAKE
-        alignment = load_alignment(
-            ALIGNMENT_DIR / "alignment_results" / f"{alignment_take}_alignment.json"
-        )
+        if alignment_take == "still":
+            alignment_take = REFERENCE_TAKE
+            print("still has no fitted alignment; using random2")
+        suffix = "_corrected" if args.gt == "corrected" else ""
+        alignment_path = ALIGNMENT_DIR / "alignment_results" / f"{alignment_take}_alignment{suffix}.json"
+        if not alignment_path.is_file():
+            parser.error(f"No matching alignment: {alignment_path.name}. "
+                         "Omit --per-take-alignment to use the dataset's random2 alignment.")
+        alignment = load_alignment(alignment_path)
 
         optitrack_file = (
             rio.DATA_DIR / "OPTITRACK_MEASUREMENTS_CSV" / f"{args.take}_optitrack.csv"

@@ -69,6 +69,8 @@ python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-ta
 
 The samples outside the ground-truth record get no position (NaN). The record of a take in motion starts at the first sample of the gantry log, about 1 s after the platform starts to move.
 
+For OptiTrack, `--gt corrected` selects `random2_alignment_corrected.json`; the other variant uses `random2_alignment.json`. The static take uses `random2`. Requesting a missing corrected per-take alignment reports an error.
+
 Interpolate the ground truth at each sample instead of taking the nearest ground-truth row: at the 0.33 m/s of the trajectories, the nearest 10 Hz row can be up to 17 mm away along the path.
 
 ### Ground-truth versions
@@ -76,7 +78,7 @@ Interpolate the ground truth at each sample instead of taking the nearest ground
 - `GROUND_TRUTH/`: the logged gantry positions plus the fixed offsets of the mobile elements, without correction. Accuracy against OptiTrack, over the dynamic takes: 4.52 mm RMSE for the platform, 4.41 to 4.78 mm for the tags, 7.01 mm for the mannequin feet.
 - `GROUND_TRUTH_CORRECTED/`: the same, with the platform position mapped through the position-dependent correction of the gantry (`gantry_optitrack_alignment/correction_params/2025-04-09_correction.json`), fitted on a calibration capture of 2025-04-09. It is an offline estimate of the position reached; the campaign was not acquired with the correction active. Accuracy: 2.70 mm RMSE for the platform, 3.24 to 3.79 mm for the tags, 5.22 mm for the feet. Valid only inside the calibrated region (X 300-5000 mm, Y 300-4800 mm, Z -1050 to -650 mm), which contains all the takes.
 
-Neither version resolves differences below about 1 cm between methods. The fixed sensor positions were surveyed in the uncorrected gantry coordinates; the corrected platform differs from the logged one by 3.7 to 4.4 mm on average (at most 7.5 mm).
+Millimeter-scale differences between methods require reference-sensitivity checks. Both variants use the corrected fixed-sensor positions in the paper's examples; the corrected platform differs from the logged one by 3.7 to 4.4 mm on average (at most 7.5 mm).
 
 To regenerate the corrected version:
 
@@ -92,7 +94,7 @@ It writes `GROUND_TRUTH_CORRECTED/{take}_ground_truth_corrected_{gantry,optitrac
 
 `baseline_rme.py` predicts the power received from each anchor at the test positions. It compares the training mean, a fitted log-distance model and k-nearest-neighbor interpolation. It reports RMSE and MAE in dB for UWB received signal strength and Wi-Fi FTM RSSI.
 
-Both scripts use `random2` for training and the remaining takes for testing. The radio-map script excludes the static take. Ground-truth positions are interpolated at each measurement time, and measurements outside the ground-truth time span are excluded.
+Both scripts use `random2` for training and the remaining takes for testing. The radio-map script excludes the static take. Ground-truth positions are interpolated at each measurement time, and measurements outside the ground-truth time span are excluded. Test takes may revisit training locations.
 
 Run the scripts from the repository root:
 

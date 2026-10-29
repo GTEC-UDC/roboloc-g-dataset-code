@@ -1,9 +1,9 @@
 """Baseline radio-map estimation on RoboLoc-G: received power per anchor.
 
-Task: predict the power that the mobile tag receives from each anchor at
-positions not seen in training, from measurements taken elsewhere in the
-workspace. Targets are the UWB received signal strength (rss column of the
-UWB CSV, dBm, 1 dB steps) and the Wi-Fi FTM RSSI (mean over the frames of each
+Task: predict the power that the mobile tag receives from each anchor on
+held-out takes, which may revisit training positions. Targets are the UWB
+received signal strength (rss column of the UWB CSV, dBm, 1 dB steps) and the
+Wi-Fi FTM RSSI (mean over the frames of each
 exchange, dBm).
 
 Protocol: same split as baseline_localization.py (random2 for training, the
