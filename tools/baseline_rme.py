@@ -16,6 +16,8 @@ the measurement times (only samples inside its record). Per anchor, three predic
     k-NN:        mean of the k = 10 training samples nearest in (X, Y).
 
 Metric: RMSE and MAE (dB) over the test samples, pooled over anchors.
+Defaults: corrected tag ground truth and corrected fixed-sensor survey.
+Select them independently with --gt released|corrected and --anchors original|corrected.
 """
 
 import argparse
@@ -119,18 +121,22 @@ PREDICTORS: dict[str, Predictor] = {
 }
 
 
-def run(gt_version: str) -> dict[str, Any]:
+def run(gt_version: str, anchor_version: str = "corrected") -> dict[str, Any]:
     """Evaluate the predictors of each technology on the test takes.
 
     Args:
         gt_version (str): Version of the ground truth, "released" or "corrected".
+        anchor_version (str): Fixed-sensor survey, "original" or "corrected".
 
     Returns:
         dict[str, Any]: For each technology, the number of training and test
             samples, the mean over the anchors of the standard deviation of the
             test power, and the RMSE and MAE of each predictor, in dB.
     """
-    results: dict[str, Any] = {}
+    results: dict[str, Any] = {
+        "ground_truth_version": gt_version,
+        "fixed_sensor_geometry": rio.configure_fixed_sensors(anchor_version),
+    }
 
     for technology in ["uwb", "ftm"]:
         train = pd.concat(
@@ -167,14 +173,17 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--gt", choices=["released", "corrected"], default="released")
+    parser.add_argument("--gt", choices=["released", "corrected"], default="corrected")
+    parser.add_argument("--anchors", choices=["original", "corrected"], default="corrected")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
-    results = run(args.gt)
+    results = run(args.gt, args.anchors)
 
     print(f"ground truth: {args.gt}; train {TRAIN_TAKES}, test {TEST_TAKES}")
-    for technology, result in results.items():
+    print("fixed sensor positions:", results["fixed_sensor_geometry"]["source"])
+    for technology in ("uwb", "ftm"):
+        result = results[technology]
         print(
             f"\n{technology.upper()} ({result['n_train']} training, "
             f"{result['n_test']} test samples; "

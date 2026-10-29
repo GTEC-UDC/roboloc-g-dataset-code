@@ -5,9 +5,10 @@ Protocol (fixed before looking at the test takes):
 * Split: random2 (the longest take) is the calibration take; the other six
   dynamic takes and the static take are the test takes. The only thing
   estimated on random2 is a constant range offset per anchor (mean of the
-  measured minus the reference range) and, for FTM, the standard deviation
-  of the offset-corrected ranges, used as measurement noise.
-* Geometry: anchors at the surveyed positions of the dataset description; the
+  measured minus the reference range) and, for both technologies, the standard
+  deviation of the offset-corrected ranges, used as measurement noise.
+* Geometry: corrected surveyed anchors by default (--anchors original for the
+  original survey), independently of --gt; the
   tag height is taken as known (all trajectories run at a fixed height), so
   only X and Y are estimated.
 * Estimators:
@@ -22,7 +23,10 @@ Protocol (fixed before looking at the test takes):
   ground-truth record, pooled over the test takes: MAE, RMSE, median, P95.
 
 Run:
-    python3 tools/baseline_localization.py [--gt released|corrected] [--json out.json]
+    python3 tools/baseline_localization.py [--gt released|corrected]
+        [--anchors original|corrected] [--json out.json]
+
+Both versions default to corrected, as in the paper's baseline table.
 """
 
 import argparse
@@ -49,8 +53,6 @@ TEST_TAKES = ["circle", "random1", "zigzag1", "zigzag2", "zigzag3", "zigzag4", "
 
 # Rigid body of the tag of each ranging technology
 TAG_BODY = {"uwb": "UWB_tag", "ftm": "FTM_tag"}
-
-UWB_SIGMA_M = 0.15  # m, standard deviation of the UWB ranges, set beforehand
 
 # Start of both estimators: centre of the workspace (x, y), m
 INITIAL_POSITION_M = (2.5, 2.5)
@@ -82,7 +84,6 @@ METHODS = {
     "UWB EKF (offsets from random2)": Method("ekf", ("uwb",), True),
     "FTM EKF (raw ranges)": Method("ekf", ("ftm",), False),
     "FTM EKF (offsets from random2)": Method("ekf", ("ftm",), True),
-    "UWB+FTM EKF (offsets from random2)": Method("ekf", ("uwb", "ftm"), True),
 }
 
 
@@ -348,26 +349,39 @@ def take_errors(
     return error[ranges["gt_valid"].to_numpy()]
 
 
-def run(gt_version: str) -> dict[str, Any]:
+def run(gt_version: str, anchor_version: str = "corrected") -> dict[str, Any]:
     """Run all the methods on the test takes.
 
     Args:
         gt_version (str): Version of the ground truth, "released" or "corrected".
+        anchor_version (str): Fixed-sensor survey, "original" or "corrected".
 
     Returns:
-        dict[str, Any]: The calibration (per-anchor offsets, FTM noise and the
+        dict[str, Any]: The calibration (per-anchor offsets, noise and the
             split of the takes) and, for each method, the error metrics pooled
             over the test takes and of each take.
     """
-    uwb_offsets, _ = fit_range_offsets("uwb", gt_version)
+    geometry = rio.configure_fixed_sensors(anchor_version)
+    uwb_offsets, uwb_sigma = fit_range_offsets("uwb", gt_version)
     ftm_offsets, ftm_sigma = fit_range_offsets("ftm", gt_version)
     offsets = {**uwb_offsets, **ftm_offsets}
-    range_sigma = {"uwb": UWB_SIGMA_M, "ftm": ftm_sigma}
+    range_sigma = {"uwb": uwb_sigma, "ftm": ftm_sigma}
 
     results: dict[str, Any] = {
+        "ground_truth_version": gt_version,
+        "fixed_sensor_geometry": geometry,
         "calibration": {
             "offsets_m": {"uwb": uwb_offsets, "ftm": ftm_offsets},
+            "uwb_sigma_m": uwb_sigma,
             "ftm_sigma_m": ftm_sigma,
+            "sigma_estimator": "pooled offset-centered random2 residuals, ddof=1",
+            "n_train": {
+                tech: sum(
+                    int(load_ranges(take, tech, gt_version)["gt_valid"].sum())
+                    for take in CALIBRATION_TAKES
+                )
+                for tech in ("uwb", "ftm")
+            },
             "train": CALIBRATION_TAKES,
             "test": TEST_TAKES,
         },
@@ -391,11 +405,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("--gt", choices=["released", "corrected"], default="released")
+    parser.add_argument("--gt", choices=["released", "corrected"], default="corrected")
+    parser.add_argument("--anchors", choices=["original", "corrected"], default="corrected")
     parser.add_argument("--json", type=Path)
     args = parser.parse_args()
 
-    results = run(args.gt)
+    results = run(args.gt, args.anchors)
 
     calibration = results["calibration"]
     rounded_offsets = {
@@ -407,7 +422,9 @@ def main() -> None:
         f"test takes {calibration['test']}"
     )
     print("per-anchor offsets (m):", rounded_offsets)
-    print(f"FTM noise after offsets (m): {calibration['ftm_sigma_m']:.2f}\n")
+    print("fixed sensor positions:", results["fixed_sensor_geometry"]["source"])
+    print(f"UWB noise after offsets (m): {calibration['uwb_sigma_m']:.9f}")
+    print(f"FTM noise after offsets (m): {calibration['ftm_sigma_m']:.9f}\n")
 
     print(
         f"{'method':38s} {'n':>6s} {'MAE':>7s} {'RMSE':>7s} {'median':>7s} {'P95':>7s}"

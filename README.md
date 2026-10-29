@@ -88,9 +88,29 @@ It writes `GROUND_TRUTH_CORRECTED/{take}_ground_truth_corrected_{gantry,optitrac
 
 ### Baseline benchmark
 
-`baseline_localization.py` (2D localization of the tag with UWB and Wi-Fi FTM ranges: snapshot least squares and a constant-velocity EKF) and `baseline_rme.py` (prediction of the received power per anchor: mean, log-distance model, k-NN) implement the protocol of the paper: `random2` for calibration or training, the other takes for testing, released ground truth interpolated at each measurement, invalid samples excluded.
+`baseline_localization.py` estimates the horizontal position of each tag from UWB or Wi-Fi FTM ranges. It evaluates five methods: UWB least-squares multilateration, UWB EKF with raw ranges, UWB EKF with per-anchor offsets, FTM EKF with raw ranges and FTM EKF with per-anchor offsets. It reports the horizontal error as MAE, RMSE, median and 95th percentile, both for each test take and pooled across the test takes.
+
+`baseline_rme.py` predicts the power received from each anchor at the test positions. It compares the training mean, a fitted log-distance model and k-nearest-neighbor interpolation. It reports RMSE and MAE in dB for UWB received signal strength and Wi-Fi FTM RSSI.
+
+Both scripts use `random2` for training and the remaining takes for testing. The radio-map script excludes the static take. Ground-truth positions are interpolated at each measurement time, and measurements outside the ground-truth time span are excluded.
+
+Run the scripts from the repository root:
 
 ```sh
-python3 tools/baseline_localization.py [--gt corrected] [--json results.json]
-python3 tools/baseline_rme.py [--gt corrected] [--json results.json]
+python3 tools/baseline_localization.py --json localization.json
+python3 tools/baseline_rme.py --json radio_map.json
+```
+
+Both commands use the corrected tag ground truth and corrected fixed-sensor coordinates by default. Add `--gt released` to use the uncorrected tag reference. Add `--anchors original` to load the original fixed-sensor survey from `fixed_sensor_positions/results/original/positions.csv` at full precision. These options are independent, so changing the tag reference does not change the fixed-sensor coordinates.
+
+For localization, each anchor's range offset is estimated from its mean ranging error on `random2`. The measurement standard deviation for each technology is calculated from the pooled training residuals after subtracting these offsets, using the sample standard deviation (`ddof=1`). Each value is used in both the raw-range and offset-corrected EKFs. Neither the offsets nor the filter parameters are fitted on the test takes.
+
+The scripts print their results to the terminal. The optional `--json` argument also saves the results with the selected ground-truth version, the fixed-sensor coordinates, the floor datum and the source CSV path and SHA-256 hash. The localization output additionally records the range offsets, measurement standard deviations and number of training samples.
+
+When using the loaders directly from Python, `roboloc_io` also defaults to corrected fixed-sensor coordinates. Call `configure_fixed_sensors("original")` to select the original survey.
+
+Run the automated checks without downloading the measurement data:
+
+```sh
+python3 -m unittest discover -s tools -p 'test_*.py'
 ```

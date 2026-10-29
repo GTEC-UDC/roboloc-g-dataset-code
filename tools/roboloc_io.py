@@ -19,6 +19,7 @@ The record of a take in motion starts at the first sample of the gantry log,
 about 1 s after the platform starts to move.
 """
 
+import hashlib
 import os
 from pathlib import Path
 
@@ -49,23 +50,51 @@ TAKES = [
 DYNAMIC_TAKES = TAKES[:-1]
 BODIES = ["Grua", "UWB_tag", "FTM_tag", "Feet"]
 
-# Fixed infrastructure in gantry coordinates, millimetres (dataset description,
-# table "Radio-based Sensor Infrastructure", given there in centimetres).
-ANCHORS_MM = {
-    "UWB_685A": (1209.2, -729.5, -848.0),
-    "UWB_6867": (3082.4, -713.6, -2133.0),
-    "UWB_685B": (-389.7, 3306.5, -125.0),
-    "UWB_687C": (409.5, 5630.0, -125.0),
-    "UWB_686F": (5552.0, 2033.6, -125.0),
-    "FTM_87C6": (1961.0, -325.2, -120.0),
-    "FTM_B9DC": (-392.2, 2343.2, -120.0),
-    "FTM_DBF0": (3369.6, 5626.6, -120.0),
-    "FTM_74E8": (5551.4, 3518.4, -120.0),
-    "AOP": (2841.6, 2159.9, 439.0),
-    "ISK_0": (-377.4, 2531.4, -150.0),
-    "ISK_1": (5538.3, 3290.7, -145.0),
+SENSOR_NAMES = {
+    "UWB_685A", "UWB_6867", "UWB_685B", "UWB_687C", "UWB_686F",
+    "FTM_87C6", "FTM_B9DC", "FTM_DBF0", "FTM_74E8", "AOP", "ISK_0", "ISK_1",
 }
-FLOOR_Z_MM = -2445.0  # height 0 in gantry coordinates (Z - height of the anchors)
+ANCHORS_MM = {}
+FLOOR_Z_MM = 0.0
+
+
+def configure_fixed_sensors(version: str = "corrected") -> dict:
+    """Select survey coordinates independently of the tag ground-truth version.
+
+    Updates the shared geometry in place and returns its provenance. Original
+    coordinates come from the full-precision survey CSV, not the rounded table.
+    """
+    global FLOOR_Z_MM
+    if version not in ("original", "corrected"):
+        raise ValueError(f"unknown fixed-sensor version: {version}")
+    path = REPO_DIR / "fixed_sensor_positions/results" / version / "positions.csv"
+    positions = pd.read_csv(path)
+    if positions["sensor"].duplicated().any():
+        raise ValueError(f"Duplicate sensor identifiers in {path}")
+    if set(positions["sensor"]) != SENSOR_NAMES:
+        raise ValueError(f"Fixed-sensor identifiers do not match the loader in {path}")
+    xyz = positions[["x_mm", "y_mm", "z_mm"]].to_numpy(dtype=float)
+    if not np.isfinite(xyz).all():
+        raise ValueError(f"Nonfinite fixed-sensor coordinates in {path}")
+    floor = positions["z_mm"].to_numpy() - positions["height_above_floor_mm"].to_numpy()
+    if not np.isfinite(floor).all() or not np.allclose(floor, floor[0], rtol=0, atol=1e-8):
+        raise ValueError(f"Inconsistent floor datum in {path}")
+    mapping = {name: tuple(float(value) for value in point)
+               for name, point in zip(positions["sensor"], xyz)}
+    ANCHORS_MM.clear()
+    ANCHORS_MM.update(mapping)
+    FLOOR_Z_MM = float(floor[0])
+    return {
+        "version": version,
+        "source": path.relative_to(REPO_DIR).as_posix(),
+        "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        "coordinate_unit": "mm",
+        "floor_z_mm": FLOOR_Z_MM,
+        "positions_mm": {name: list(point) for name, point in mapping.items()},
+    }
+
+
+configure_fixed_sensors()
 
 
 def uwb_anchor_name(anchor_id: int) -> str:
