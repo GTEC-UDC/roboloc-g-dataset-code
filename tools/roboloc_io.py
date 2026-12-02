@@ -1,4 +1,4 @@
-"""Loaders and time alignment helpers for the RoboLoc-G v2 dataset.
+"""Loaders and time alignment helpers for the RoboLoc-G dataset.
 
 The functions read the extracted Zenodo archives (see scripts/download_dataset.py)
 and bring every stream to the time base of the ground truth:
