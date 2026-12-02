@@ -43,7 +43,7 @@ Alignment, relative-position and ground-truth results are written under `gantry_
 
 ## Tools
 
-The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CSV.zip` is needed for the sensor streams, in addition to the five default archives).
+The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CSV.zip` is needed for the sensor streams, in addition to the default archives).
 
 ### Time alignment with the ground truth
 
