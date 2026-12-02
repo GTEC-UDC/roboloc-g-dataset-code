@@ -32,14 +32,6 @@ python3 scripts/download_dataset.py --extract
 
 The script saves archives, extracted files, and the dataset description in `data/roboloc-g/`, which is ignored by Git. Use `--list` to see all available files, specify Zenodo filenames to download a subset, or use `--all` for the full dataset. The `--dest` option changes the download directory.
 
-The gantry logs of `GANTRY_MEASUREMENTS.zip` in RoboLoc-G v2 start with two rows that the logger did not write. They were added after the capture, and the positions interpolated across them do not follow the motion of the platform at the onset of the first movement. Remove them before running the other scripts:
-
-```sh
-python3 scripts/remove_added_gantry_rows.py
-```
-
-The script rewrites the files of the extracted `GANTRY_MEASUREMENTS/` directory, and changes nothing if the rows are not there.
-
 The alignment, relative-position and ground-truth scripts use the extracted `GANTRY_MEASUREMENTS/` and `OPTITRACK_MEASUREMENTS_CSV/` directories in that location. If you download to another directory, set `ROBOLOC_G_DATA_DIR` to the directory passed to `--dest`.
 
 Alignment, relative-position and ground-truth results are written under `gantry_optitrack_alignment/alignment_results/`, `gantry_optitrack_alignment/relative_position_results/` and `gantry_optitrack_alignment/ground_truth_results/`, respectively. The repository includes the alignment and relative-position JSON files used for the published ground truth; recalculating them overwrites these Git-tracked files. The generated ground-truth CSVs are ignored by Git.
