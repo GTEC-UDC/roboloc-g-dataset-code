@@ -1,5 +1,7 @@
 """Remove from the gantry logs the rows that the logger did not write.
 
+Note: this script is only for RoboLoc-G v2 (https://doi.org/10.5281/zenodo.15989282).
+
 The files of GANTRY_MEASUREMENTS/ of RoboLoc-G v2 start with two rows that were
 added after the capture, with the platform at its rest position: one at the
 start of the OptiTrack capture, and one 1 s before the first logged sample. The
