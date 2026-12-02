@@ -28,6 +28,7 @@ If no filenames are specified, the script downloads by default these archives:
 - `GROUND_TRUTH_CORRECTED.zip`
 - `OPTITRACK_CALIBRATION.zip`
 - `OPTITRACK_MEASUREMENTS_CSV.zip`
+- `SENSORS_MEASUREMENTS_CSV.zip`
 
 To download and extract them run
 

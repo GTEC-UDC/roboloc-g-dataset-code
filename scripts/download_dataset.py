@@ -23,6 +23,7 @@ DEFAULT_FILES = (
     "GROUND_TRUTH_CORRECTED.zip",
     "OPTITRACK_CALIBRATION.zip",
     "OPTITRACK_MEASUREMENTS_CSV.zip",
+    "SENSORS_MEASUREMENTS_CSV.zip",
 )
 DEFAULT_DEST = Path(__file__).resolve().parents[1] / "data" / "roboloc-g"
 CHUNK_SIZE = 1024 * 1024
