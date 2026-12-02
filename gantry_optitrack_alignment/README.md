@@ -8,10 +8,7 @@ From the repository root, download and extract the two measurement archives:
 
 ```sh
 python3 scripts/download_dataset.py GANTRY_MEASUREMENTS.zip OPTITRACK_MEASUREMENTS_CSV.zip --extract
-python3 scripts/remove_added_gantry_rows.py
 ```
-
-The second command removes the rows that were added at the start of the gantry logs of RoboLoc-G v2 (see the README of the repository).
 
 The scripts expect the extracted directories in `data/roboloc-g/`. If you used the downloader's `--dest` option, set `ROBOLOC_G_DATA_DIR` to that destination. Processing requires Python 3 with NumPy, pandas, SciPy and pydantic, and Bash for the batch scripts.
 
