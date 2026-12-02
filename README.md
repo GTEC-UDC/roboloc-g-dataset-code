@@ -20,11 +20,12 @@ Each directory has more detailed documentation.
 
 The measurements and videos are available from the RoboLoc-G dataset on Zenodo. They are not included here. They can be downloaded and extracted with the `scripts/download_dataset.py` script.
 
-If no filenames are specified, the script downloads these five core archives:
+If no filenames are specified, the script downloads by default these archives:
 
 - `GANTRY_LINUX_CNC.zip`
 - `GANTRY_MEASUREMENTS.zip`
 - `GROUND_TRUTH.zip`
+- `GROUND_TRUTH_CORRECTED.zip`
 - `OPTITRACK_CALIBRATION.zip`
 - `OPTITRACK_MEASUREMENTS_CSV.zip`
 

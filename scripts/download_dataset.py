@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download RoboLoc-G v2 files and their Zenodo description."""
+"""Download RoboLoc-G v3 files and their Zenodo description."""
 
 import argparse
 import hashlib
@@ -13,13 +13,14 @@ from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from zipfile import BadZipFile, ZipFile
 
-RECORD_ID = 15989282
-RECORD_DOI = "10.5281/zenodo.15989282"
+RECORD_ID = 24752871
+RECORD_DOI = f"10.5281/zenodo.{RECORD_ID}"
 RECORD_URL = f"https://zenodo.org/api/records/{RECORD_ID}"
 DEFAULT_FILES = (
     "GANTRY_LINUX_CNC.zip",
     "GANTRY_MEASUREMENTS.zip",
     "GROUND_TRUTH.zip",
+    "GROUND_TRUTH_CORRECTED.zip",
     "OPTITRACK_CALIBRATION.zip",
     "OPTITRACK_MEASUREMENTS_CSV.zip",
 )
