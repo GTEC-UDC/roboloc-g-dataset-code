@@ -44,32 +44,68 @@ Alignment, relative-position and ground-truth results are written under `gantry_
 
 ## Tools
 
-The `tools/` directory works on the extracted archives (`SENSORS_MEASUREMENTS_CSV.zip` is needed for the sensor streams, in addition to the default archives).
+The `tools/` directory contains scripts to load and process the measurements:
+
+- `roboloc_io.py`: functions to load the ground truth, UWB, FTM, IMU, and radar measurements into pandas DataFrames with a `time` column in Unix seconds.
+- `align_to_ground_truth.py`: obtain the ground-truth position at the time of each sample of a stream (see [Time alignment with the ground truth](#time-alignment-with-the-ground-truth)).
+- `baseline_localization.py` and `baseline_rme.py`: run a baseline benchmark of localization and radio map estimation with UWB and Wi-Fi FTM (see [Baseline benchmark](#baseline-benchmark)).
 
 ### Time alignment with the ground truth
 
-`roboloc_io.py` loads the ground truth and the sensor streams on the time base of the ground truth:
+The PCs and sensors of the dataset were synchronized by a local NTP server. However, the ground truth and the sensor streams do not have the same sampling times for their samples. Thus, to compare a measurement with the ground truth, the ground-truth position is interpolated at the time of the measurement.
 
-- ground truth (`GROUND_TRUTH/`, `GROUND_TRUTH_CORRECTED/`): Unix time in seconds, 10 Hz;
-- sensor CSVs: Unix time in nanoseconds (`timestamp` column), on the same NTP time base.
+The times and units in the files are:
 
-The OptiTrack CSVs give seconds from the capture start written in the header, in the local time of the OptiTrack PC (Europe/Madrid). They are loaded with `gantry_optitrack_alignment/data.py`, and brought to the time base and the coordinates of the ground truth with the alignment of `gantry_optitrack_alignment/alignment_results/`: the one of `random2` (clock offset of +16.2 ms), or the one of each take (7.2 to 16.2 ms).
+- Ground truth (`GROUND_TRUTH/`, `GROUND_TRUTH_CORRECTED/`): Unix time in seconds, sampled at 10 Hz. Positions in millimetres.
+- Sensor CSVs (`SENSORS_MEASUREMENTS_CSV/`): Unix time (`timestamp`) in nanoseconds. The UWB ranges (`range`) are in millimetres and the FTM ranges (`dist_est`) in metres.
+- OptiTrack CSVs (`OPTITRACK_MEASUREMENTS_CSV/`): The file header gives the time of the start of the capture in the local time of the OptiTrack PC (Europe/Madrid). Positions in millimetres, in the OptiTrack coordinate system.
 
-Units as stored: UWB `range` in millimetres, FTM `dist_est` in metres, positions in millimetres.
-
-`align_to_ground_truth.py` writes, for every sample of a stream, the ground-truth position of the relevant body interpolated at the sample time, for UWB and FTM the reference range to the anchor and the ranging error, and for OptiTrack the distance of its position to the ground truth:
+The repository provides the script `tools/align_to_ground_truth.py` to obtain the ground-truth position of a rigid body at the time of each sample of a stream. It is called as follows:
 
 ```sh
-python3 tools/align_to_ground_truth.py uwb circle -o circle_uwb_gt.csv
-python3 tools/align_to_ground_truth.py ftm random2 --gt corrected
-python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-take-alignment
+python3 tools/align_to_ground_truth.py MODALITY TAKE [--body BODY] [--gt {released,corrected}] [--per-take-alignment] [-o OUTPUT]
 ```
 
-The samples outside the ground-truth record get no position (NaN). The record of a take in motion starts at the first sample of the gantry log, about 1 s after the platform starts to move.
+- `MODALITY`: The measurement stream, can be one of: `uwb`, `ftm`, `imu`, `radar_aop_scan`, `radar_isk0_scan`, `radar_isk1_scan`, `radar_isk0_cloud`, `radar_isk1_cloud` or `optitrack`.
+- `TAKE`: The measurement take, can be one of: `circle`, `random1`, `random2`, `zigzag1` to `zigzag4`, or `still`.
+- `--body`: The rigid body element whose ground-truth position is obtained. Can be one of the following: `Grua` (the z-axis platform), `UWB_tag`, `FTM_tag` or `Feet` (the mannequin feet). This parameter should be usually left empty so it is selected automatically depending on the `MODALITY`. By default, `UWB_tag` for `uwb` and `imu`, `FTM_tag` for `ftm`, `Feet` for the radars and `Grua` for `optitrack`.
+- `--gt`: The ground-truth version, `released` (default) or `corrected`.
+- `--per-take-alignment`: only for the `optitrack` modality. Use the alignment parameters fitted on the take instead of the default of `random2`. Note that the `still` take always uses those of `random2`.
+- `-o`: The output CSV file (default: `{take}_{modality}_gt.csv`).
 
-For OptiTrack, `--gt corrected` selects `random2_alignment_corrected.json`; the other variant uses `random2_alignment.json`. The static take uses `random2`. Requesting a missing corrected per-take alignment reports an error.
+The script does the following:
 
-Interpolate the ground truth at each sample instead of taking the nearest ground-truth row: at the 0.33 m/s of the trajectories, the nearest 10 Hz row can be up to 17 mm away along the path.
+1. Load the samples of the stream into a pandas DataFrame, with the time in Unix seconds (`time`):
+   - For `uwb`, `ftm`, `imu` and `radar_*` modalities, load the data from the CSV of the selected take in `SENSORS_MEASUREMENTS_CSV/`.
+   - For the `optitrack` modality, load the data of the selected rigid body (`--body`) from the CSV of the selected take in `OPTITRACK_MEASUREMENTS_CSV/`.
+2. For the `optitrack` modality, align the samples in time and space with the gantry measurements:
+    - Shift the trajectory by a linear interpolation given the estimated time offset.
+    - Transform the positions to gantry coordinates, and add their `X`, `Y`, and `Z` coordinates as new columns to the DataFrame.
+
+   Also, since OptiTrack stores the time as the elapsed seconds since the start of the capture, transform it to absolute time and update the `time` column of the DataFrame.
+
+   The alignment parameters (time offset, rotation, and translation) are stored in `gantry_optitrack_alignment/alignment_results/`. The specific parameters used depend on the options specified in `--gt` and `--per-take-alignment`.
+3. Load the ground truth of the take, in gantry coordinates, from `GROUND_TRUTH/` (the default) or `GROUND_TRUTH_CORRECTED/` (if `--gt corrected` is specified).
+4. Linearly interpolate the ground-truth positions of the selected rigid body at each sample’s timestamp and add their `X`, `Y`, and `Z` coordinates as new columns to the DataFrame. Samples outside the time span of the ground truth get no position (NaN).
+5. For the `uwb` and `ftm` modalities, calculate the distances from the ground-truth positions to the positions of the anchors and the ranging error, both in metres, and add them as new columns to the DataFrame.
+6. For the `optitrack` modality, calculate the 3D distances between the OptiTrack positions and the ground truth of the same body, and add them as a new column to the DataFrame.
+7. Write the DataFrame to the output CSV, with one row per sample.
+
+Usage Examples:
+
+```sh
+# UWB ranges of the take circle, with the position of the UWB tag of the
+# ground truth, the reference range to the anchor and the ranging error
+python3 tools/align_to_ground_truth.py uwb circle -o circle_uwb_gt.csv
+
+# FTM ranges of the take random2, with the position of the FTM tag of the
+# corrected ground truth, the reference range to the anchor and the ranging error
+python3 tools/align_to_ground_truth.py ftm random2 --gt corrected
+
+# OptiTrack position of the UWB tag in the take zigzag1, aligned with the parameters
+# fitted on zigzag1, with its ground-truth position and the 3D error between them
+python3 tools/align_to_ground_truth.py optitrack zigzag1 --body UWB_tag --per-take-alignment
+```
 
 ### Ground-truth versions
 
