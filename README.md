@@ -112,3 +112,7 @@ Run the automated checks without downloading the measurement data:
 ```sh
 python3 -m unittest discover -s tools -p 'test_*.py'
 ```
+
+## Acknowledgments
+
+This work has been supported by grant PID2022-137099NB-C42 (MADDIE) and by project TED2021-130240B-I00 (IVRY) funded by MCIN/AEI/10.13039/501100011033 and the European Union NextGenerationEU/PRTR.
