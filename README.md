@@ -1,6 +1,6 @@
 # RoboLoc-G Dataset Code
 
-Code used to acquire and process the [RoboLoc-G v2 dataset](https://doi.org/10.5281/zenodo.15989282). The measurements and videos are distributed on Zenodo; this repository contains the associated code and some processing results. The robot control and calibration software is maintained separately in [LinuxCNC Gantry Robot System](https://github.com/GTEC-UDC/linuxcnc_gantry_robot).
+Code used to acquire and process the [RoboLoc-G v3 dataset](https://doi.org/10.5281/zenodo.24752871). The measurements and videos are distributed on Zenodo; this repository contains the associated code and some processing results. The robot control and calibration software is maintained separately in [LinuxCNC Gantry Robot System](https://github.com/GTEC-UDC/linuxcnc_gantry_robot).
 
 ## Contents
 
@@ -14,7 +14,7 @@ Each directory has more detailed documentation.
 
 ## Data
 
-The measurements and videos are available from the [RoboLoc-G v2 record on Zenodo](https://doi.org/10.5281/zenodo.15989282). They are not included here. They can be downloaded and extracted with the `scripts/download_dataset.py` script.
+The measurements and videos are available from the RoboLoc-G dataset on Zenodo. They are not included here. They can be downloaded and extracted with the `scripts/download_dataset.py` script.
 
 If no filenames are specified, the script downloads these five core archives:
 
